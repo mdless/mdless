@@ -81,6 +81,8 @@ Do not publish by hand. Only the CLI is published. Every push to `main` (eg a me
 | `feat!: ...`, or a `BREAKING CHANGE:` footer      | major (1.2.3 -> 2.0.0)   |
 | `chore:`, `docs:`, `refactor:`, `test:`, `ci:`    | no release               |
 
+Only commits that change a file in `apps/cli` count (semantic-release-monorepo, set in `apps/cli/.releaserc.json`). A merge that only changes the desktop app or the core gives no release, whatever its title. Tags stay `vX.Y.Z`.
+
 The highest one wins: a merge with one `feat:` and three `fix:` commits gives a minor. The type must be in lowercase: `Feat:` gives no release. The type `revert:` also gives no release.
 
 Merge pull requests with squash merge. The pull-request title then becomes the commit message on `main`, so the title decides the release. `.github/workflows/pr-title.yml` checks the title on every pull request and shows the release it will give. Run the same check locally with `sh scripts/check-pr-title.sh "<title>"`.
