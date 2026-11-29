@@ -1,0 +1,143 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { findGitRepos } from "./discover.ts";
+import { githubSlug } from "./git.ts";
+import { createPlan, listPlans, parsePlan } from "./plans.ts";
+import { addProject, listProjects, removeProject } from "./projects.ts";
+
+let dir: string;
+let home: string;
+
+async function makeRepo(path: string, remote?: string) {
+  await mkdir(join(path, ".git"), { recursive: true });
+  await writeFile(join(path, ".git", "HEAD"), "ref: refs/heads/main\n");
+  if (remote) await writeFile(join(path, ".git", "config"), `[core]\n\tbare = false\n[remote "origin"]\n\turl = ${remote}\n`);
+}
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "mdless-core-"));
+  home = join(dir, "mdless-home");
+});
+
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+describe("githubSlug", () => {
+  test("reads SSH and HTTPS remotes", () => {
+    expect(githubSlug("git@github.com:mdless/mdless.git")).toBe("mdless/mdless");
+    expect(githubSlug("https://github.com/mdless/mdless")).toBe("mdless/mdless");
+    expect(githubSlug("https://gitlab.com/a/b.git")).toBeNull();
+    expect(githubSlug(null)).toBeNull();
+  });
+});
+
+describe("findGitRepos", () => {
+  test("finds repositories and skips nested, hidden and worktree ones", async () => {
+    const code = join(dir, "code");
+    await makeRepo(join(code, "app"), "git@github.com:acme/app.git");
+    await makeRepo(join(code, "app", "vendor-lib")); // inside a repository
+    await makeRepo(join(code, "group", "api"));
+    await makeRepo(join(code, ".cache", "hidden"));
+    await makeRepo(join(code, "node_modules", "pkg"));
+    await mkdir(join(code, "worktree"), { recursive: true });
+    await writeFile(join(code, "worktree", ".git"), "gitdir: /somewhere\n");
+
+    const repos = await findGitRepos([code]);
+    expect(repos.map((repo) => repo.name).sort()).toEqual(["api", "app"]);
+    expect(repos.find((repo) => repo.name === "app")?.github).toBe("acme/app");
+  });
+
+  test("stops at maxDepth", async () => {
+    await makeRepo(join(dir, "a", "b", "c", "deep"));
+    expect(await findGitRepos([dir], { maxDepth: 2 })).toEqual([]);
+    expect((await findGitRepos([dir], { maxDepth: 4 })).length).toBe(1);
+  });
+});
+
+describe("projects", () => {
+  test("adds, lists and removes projects in the mdless home", async () => {
+    const repo = join(dir, "code", "My App");
+    await makeRepo(repo, "https://github.com/acme/my-app.git");
+
+    const project = await addProject(repo, home);
+    expect(project.slug).toBe("my-app");
+    expect(project.github).toBe("acme/my-app");
+    expect(await addProject(repo, home)).toEqual(project);
+
+    const other = join(dir, "other", "my-app");
+    await makeRepo(other);
+    expect((await addProject(other, home)).slug).toBe("my-app-2");
+
+    expect((await listProjects(home)).map((p) => p.slug)).toEqual(["my-app", "my-app-2"]);
+    await removeProject("my-app", home);
+    expect((await listProjects(home)).map((p) => p.slug)).toEqual(["my-app-2"]);
+  });
+});
+
+describe("parsePlan", () => {
+  test("reads the title, status, phases and tasks", () => {
+    const plan = parsePlan(
+      [
+        "---",
+        "status: build",
+        "source: sentry",
+        "---",
+        "",
+        "# Fix the rounding of share amounts",
+        "",
+        "Some context.",
+        "",
+        "## Phase 1 · Data",
+        "- [x] Add the column",
+        "- [ ] Backfill rows",
+        "",
+        "## Notes",
+        "Nothing to do here.",
+        "",
+        "## Phase 2 · UI",
+        "  - [X] Show the amount",
+      ].join("\n"),
+    );
+    expect(plan.title).toBe("Fix the rounding of share amounts");
+    expect(plan.status).toBe("build");
+    expect(plan.source).toBe("sentry");
+    expect(plan.phases.map((phase) => phase.title)).toEqual(["Phase 1 · Data", "Phase 2 · UI"]);
+    expect([plan.tasksDone, plan.tasksTotal]).toEqual([2, 3]);
+  });
+
+  test("falls back to the backlog and the file name", () => {
+    const plan = parsePlan("- [ ] one task\n", "add-csv-export.md");
+    expect(plan.title).toBe("add csv export");
+    expect(plan.status).toBe("backlog");
+    expect(plan.phases).toEqual([{ title: "Tasks", tasks: [{ text: "one task", done: false }] }]);
+  });
+
+  test("ignores an unknown status", () => {
+    expect(parsePlan("---\nstatus: maybe\n---\n# A\n").status).toBe("backlog");
+  });
+});
+
+describe("plans", () => {
+  test("creates a plan and lists the plans of every project", async () => {
+    const repo = join(dir, "code", "app");
+    await makeRepo(repo);
+    const project = await addProject(repo, home);
+
+    const file = await createPlan(project.slug, "Add a CSV export", home);
+    expect(file.endsWith(join("app", "plans", "add-a-csv-export.md"))).toBe(true);
+    expect(await readFile(file, "utf8")).toContain("status: backlog");
+    const second = await createPlan(project.slug, "Add a CSV export", home);
+    expect(second.endsWith("add-a-csv-export-2.md")).toBe(true);
+
+    const plans = await listPlans(home);
+    expect(plans.length).toBe(2);
+    expect(plans[0]).toMatchObject({ project: "app", title: "Add a CSV export", status: "backlog", source: "manual" });
+  });
+
+  test("returns nothing when the mdless home does not exist", async () => {
+    expect(await listPlans(join(dir, "missing"))).toEqual([]);
+  });
+});

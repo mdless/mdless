@@ -1,0 +1,86 @@
+import type { Status } from "./format";
+
+// The status icons of the plans list, in the style of Linear: a circle that
+// fills up as the plan moves through the flow.
+export function StatusIcon({ status }: { status: Status }) {
+  switch (status) {
+    case "backlog":
+      return (
+        <svg className="ring" viewBox="0 0 14 14">
+          <circle cx="7" cy="7" r="5.5" fill="none" stroke="#a1a1aa" strokeWidth="1.5" strokeDasharray="2 2" />
+        </svg>
+      );
+    case "plan":
+      return (
+        <svg className="ring" viewBox="0 0 14 14">
+          <circle cx="7" cy="7" r="5.5" fill="none" stroke="#7c3aed" strokeWidth="1.5" />
+          <path d="M7 7V3.5A3.5 3.5 0 0 1 10.5 7z" fill="#7c3aed" />
+        </svg>
+      );
+    case "build":
+      return (
+        <svg className="ring" viewBox="0 0 14 14">
+          <circle cx="7" cy="7" r="5.5" fill="none" stroke="#f5a623" strokeWidth="1.5" />
+          <path d="M7 7V3.5A3.5 3.5 0 0 1 7 10.5z" fill="#f5a623" />
+        </svg>
+      );
+    case "review":
+      return (
+        <svg className="ring" viewBox="0 0 14 14">
+          <circle cx="7" cy="7" r="5.5" fill="none" stroke="#16a34a" strokeWidth="1.5" />
+          <path d="M7 7V3.5A3.5 3.5 0 1 1 3.5 7z" fill="#16a34a" />
+        </svg>
+      );
+    case "shipping":
+      return (
+        <svg className="ring" viewBox="0 0 14 14">
+          <circle cx="7" cy="7" r="5.5" fill="none" stroke="#0070f3" strokeWidth="1.5" />
+          <circle cx="7" cy="7" r="3.5" fill="#0070f3" />
+        </svg>
+      );
+    case "done":
+      return (
+        <svg className="ring" viewBox="0 0 14 14">
+          <circle cx="7" cy="7" r="6" fill="#0a0a0a" />
+          <path d="M4.5 7.2l1.7 1.7 3.3-3.4" fill="none" stroke="#fff" strokeWidth="1.5" />
+        </svg>
+      );
+  }
+}
+
+export function ProgressRing({ done, total }: { done: number; total: number }) {
+  const circumference = 2 * Math.PI * 4.5;
+  const filled = total === 0 ? 0 : (done / total) * circumference;
+  return (
+    <svg viewBox="0 0 12 12" width="12" height="12">
+      <circle cx="6" cy="6" r="4.5" fill="none" stroke="#e4e4e7" strokeWidth="1.6" />
+      <circle
+        cx="6"
+        cy="6"
+        r="4.5"
+        fill="none"
+        stroke="#0a0a0a"
+        strokeWidth="1.6"
+        strokeDasharray={`${filled} ${circumference}`}
+        transform="rotate(-90 6 6)"
+      />
+    </svg>
+  );
+}
+
+export function PlansIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+      <rect x="2.5" y="2.5" width="11" height="11" rx="2" />
+      <path d="M5 6h6M5 8.5h6M5 11h3.5" />
+    </svg>
+  );
+}
+
+export function PlusIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+      <path d="M8 3v10M3 8h10" />
+    </svg>
+  );
+}

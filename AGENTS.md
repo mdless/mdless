@@ -1,10 +1,38 @@
-# mdless-cli
+# mdless
 
-CLI tools for Claude Code developers.
+Mind less, ship more. Agent loops and plans from Markdown files.
 
-## Development
+## Layout
 
-This project uses Bun. In development, `bin.mjs` runs the TypeScript in `src/` directly with `tsx`, so there is no build step. The published package is different: `bun run build` bundles `src/` and all dependencies into one file, `dist/index.js`, and the package `bin` points to it. The package has no runtime dependencies, so `npx @mdless/cli@latest` starts fast.
+One repository with three parts, as Bun workspaces:
+
+- `apps/cli`: the `@mdless/cli` package on npm. Runs agents written as Markdown files.
+- `apps/desktop`: the desktop app (Electron, React). Lists your projects and their plans.
+- `packages/core`: `@mdless/core`, the code both apps share: finding git repositories, the projects in `~/.mdless`, and reading plans. Not published. The desktop app bundles it.
+
+Tool versions are in `mise.toml`. Run `mise install`, then `bun install` at the root.
+
+From the root, `bun run typecheck`, `bun run test` and `bun run build` run in every part. CI runs all three.
+
+## Desktop app
+
+`bun run desktop` at the root starts the app with hot reload.
+
+The local file system is the source of truth. The app has no server and no database:
+
+- `~/.mdless/projects/<slug>/project.json`: a project, which is a git repository on this computer that the user added.
+- `~/.mdless/projects/<slug>/plans/*.md`: the plans of that project. They live outside the repository, so planning never touches the code.
+- `MDLESS_HOME` replaces `~/.mdless`, for tests and demos.
+
+A plan is a Markdown file. The first `#` heading is the title, each `##` heading starts a phase, and each `- [ ]` or `- [x]` line is a task. The front matter holds `status` (`backlog`, `plan`, `build`, `review`, `shipping` or `done`) and `source` (where the request came from). The app watches `~/.mdless` and updates when a file changes.
+
+The window never reads files itself. It calls the main process through `window.mdless` (`src/preload/index.ts`, typed in `src/shared/api.ts`). Code that the CLI could use too goes in `packages/core`, with tests.
+
+## CLI
+
+The CLI lives in `apps/cli`. Run its checks from that folder.
+
+In development, `bin.mjs` runs the TypeScript in `src/` directly with `tsx`, so there is no build step. The published package is different: `bun run build` bundles `src/` and all dependencies into one file, `dist/index.js`, and the package `bin` points to it. The package has no runtime dependencies, so `npx @mdless/cli@latest` starts fast.
 
 Files that the CLI reads at runtime (`assets/*.mp3`, `src/agents/prompts/`) are found from `PACKAGE_ROOT` in `src/paths.ts`. Keep `src/paths.ts` directly in `src/`, and add new runtime files to `files` in `package.json`.
 
@@ -14,7 +42,7 @@ Symlink the CLI into a directory on your `PATH` that is **not** tied to a Node v
 
 ```bash
 mkdir -p ~/.local/bin              # ensure the dir exists and is on your PATH
-ln -sf "$(pwd)/bin.mjs" ~/.local/bin/mdless
+ln -sf "$(pwd)/apps/cli/bin.mjs" ~/.local/bin/mdless
 ```
 
 `bin.mjs` runs under whatever Node is active and resolves `tsx` + `src/` by its own path, so `mdless` works from any folder under any Node version.
@@ -23,7 +51,7 @@ ln -sf "$(pwd)/bin.mjs" ~/.local/bin/mdless
 
 After making changes, test by running `mdless` in any terminal - changes are reflected immediately.
 
-Checks (CI runs all of them on every pull request and before every release):
+Checks of the CLI, run in `apps/cli` (CI runs all of them on every pull request and before every release):
 
 ```bash
 bun run typecheck   # tsc --noEmit
@@ -44,7 +72,7 @@ Always update `FEATURES.md` when you add, change, or remove a feature. It lists 
 
 ### Releasing
 
-Do not publish by hand. Every push to `main` (eg a merged pull request) runs `.github/workflows/publish.yml`. It runs the checks above. If they pass, semantic-release reads the commit messages since the last release and picks the next version:
+Do not publish by hand. Only the CLI is published. Every push to `main` (eg a merged pull request) runs `.github/workflows/publish.yml`. It runs the checks of every part. If they pass, semantic-release reads the commit messages since the last release and picks the next version:
 
 | Commit                                            | Release                  |
 | ------------------------------------------------- | ------------------------ |

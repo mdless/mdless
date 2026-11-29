@@ -52,3 +52,18 @@ This file lists what mdless does today in plain English. It covers what you can 
 - `mdless` with no command shows a menu with `init` and `exit`.
 - `mdless --version` shows the version, and `mdless --help` shows the commands.
 - When an agent starts, mdless plays a short random sound. It plays once per command, not before each run of a loop.
+
+## Desktop app
+
+The desktop app is in development and not released yet.
+
+- On the first start, mdless finds the git repositories in your home folder, the most recent first, and you pick the projects to add.
+- You can search the repositories by name, folder or GitHub repository.
+- You can add more projects later with the + next to "Projects".
+- mdless keeps your projects and their plans in `~/.mdless`. It never writes in your repositories.
+- The plans page shows the plans of all projects, or of one project, grouped by stage: Backlog, Plan, Build, Review, Shipping and Done.
+- Each plan shows its project, its title, its number of phases, how many tasks are done, where the request came from and when the file last changed.
+- Done is folded by default. Click a stage to fold or unfold it.
+- "New plan" creates a Markdown file in the backlog of a project and opens it in your editor.
+- Clicking a plan opens its file in your editor.
+- When a plan file changes, the page updates on its own.

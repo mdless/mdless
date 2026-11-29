@@ -18,6 +18,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # The checks build the desktop app but never start it.
+  ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   # Cancel old runs on pull requests, but never stop a release halfway.
@@ -39,15 +43,17 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
+      # Typecheck, test and build every package: the CLI, the core and the
+      # desktop app.
       - run: bun run typecheck
 
-      # `bun test` exits with an error when there are no test files yet.
-      - run: bun run test --pass-with-no-tests
+      - run: bun run test
 
       - run: bun run build
 
-      # Packs the package, installs the tarball and runs the CLI like a user.
+      # Packs the CLI, installs the tarball and runs it like a user.
       - run: bun run smoke
+        working-directory: apps/cli
 
   release:
     needs: test
@@ -76,9 +82,11 @@ jobs:
       - run: bun install --frozen-lockfile
 
       - run: bun run build
+        working-directory: apps/cli
 
       # Writes the new version into package.json (only on the runner, no commit),
       # publishes to npm, then pushes the tag and creates the GitHub Release.
       - run: npx semantic-release
+        working-directory: apps/cli
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

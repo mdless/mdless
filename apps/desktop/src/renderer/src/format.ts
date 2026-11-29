@@ -1,0 +1,42 @@
+// Kept here instead of imported from @mdless/core: the core reads files with
+// node:fs, which does not exist in the window.
+export const STATUSES = ["backlog", "plan", "build", "review", "shipping", "done"] as const;
+export type Status = (typeof STATUSES)[number];
+
+export const STATUS_LABELS: Record<Status, string> = {
+  backlog: "Backlog",
+  plan: "Plan",
+  build: "Build",
+  review: "Review",
+  shipping: "Shipping",
+  done: "Done",
+};
+
+export const STATUS_HINTS: Partial<Record<Status, string>> = {
+  backlog: "Ideas and requests, not planned yet",
+  shipping: "Deploy, monitor, communicate",
+};
+
+// "6m", "2h", "3d", "5w": the age of a date, as short as the list needs.
+export function age(time: number, now = Date.now()): string {
+  const minutes = Math.max(0, Math.round((now - time) / 60000));
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.round(hours / 24);
+  if (days < 14) return `${days}d`;
+  return `${Math.round(days / 7)}w`;
+}
+
+const HOME = /^\/(Users|home)\/[^/]+/;
+export function tildify(path: string): string {
+  return path.replace(HOME, "~");
+}
+
+// A color for each project, by its place in the list, so that projects next
+// to each other never share a color.
+const COLORS = ["#0070f3", "#7c3aed", "#16a34a", "#f5a623", "#e5484d", "#0d9488", "#db2777", "#52525b"];
+export function projectColor(slug: string, slugs: string[]): string {
+  return COLORS[Math.max(0, slugs.indexOf(slug)) % COLORS.length];
+}
