@@ -3,6 +3,7 @@ import { BrowserWindow, app, ipcMain, shell } from "electron";
 import { watch, type FSWatcher } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import icon from "../../resources/icon.png?asset";
 
 let window: BrowserWindow | null = null;
 let watcher: FSWatcher | null = null;
@@ -17,6 +18,7 @@ function createWindow() {
     backgroundColor: "#ffffff",
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
     autoHideMenuBar: true,
+    icon,
     webPreferences: { preload: join(__dirname, "../preload/index.js"), sandbox: false },
   });
   window.on("closed", () => (window = null));
@@ -54,6 +56,9 @@ ipcMain.handle("mdless:openFile", async (_event, file: string) => {
 });
 
 app.whenReady().then(async () => {
+  // In development the app runs inside the Electron binary, so the Dock shows
+  // the Electron icon unless we set ours.
+  if (process.platform === "darwin") app.dock?.setIcon(icon);
   await watchHome();
   createWindow();
   app.on("activate", () => {

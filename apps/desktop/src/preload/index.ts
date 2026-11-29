@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { MdlessApi } from "../shared/api";
 
 const api: MdlessApi = {
+  platform: process.platform,
   home: () => ipcRenderer.invoke("mdless:home"),
   findRepos: () => ipcRenderer.invoke("mdless:findRepos"),
   listProjects: () => ipcRenderer.invoke("mdless:listProjects"),

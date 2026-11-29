@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { FoundRepo, Project } from "../../shared/api";
+import mark from "./assets/mark.png";
 import { age, tildify } from "./format";
 
 type Props = {
@@ -46,7 +47,7 @@ export function Onboarding({ existing, onDone, onCancel }: Props) {
     <div className="onboarding">
       <div className="ob-card">
         <div className="ob-head">
-          <div className="ob-logo">md</div>
+          <img className="ob-logo" src={mark} alt="mdless" />
           <h1>{existing.length === 0 ? "Welcome to mdless" : "Add projects"}</h1>
           <p>
             Pick the projects you want to plan with mdless. Their plans live in <code>~/.mdless</code>, not in the

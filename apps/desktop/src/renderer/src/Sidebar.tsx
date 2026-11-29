@@ -1,5 +1,6 @@
 import type { Plan, Project } from "../../shared/api";
 import { projectColor } from "./format";
+import logo from "./assets/logo.png";
 import { PlansIcon, PlusIcon } from "./icons";
 
 type Props = {
@@ -17,7 +18,7 @@ export function Sidebar({ projects, plans, selected, onSelect, onAdd }: Props) {
   return (
     <aside className="side">
       <div className="ws">
-        <span className="ws-logo">md</span> mdless
+        <img className="ws-logo" src={logo} alt="mdless" />
       </div>
       <nav className="nav">
         <button className={selected === null ? "on" : ""} onClick={() => onSelect(null)}>

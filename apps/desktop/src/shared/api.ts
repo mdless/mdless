@@ -4,6 +4,7 @@ export type { FoundRepo, Plan, Project };
 
 // What the main process offers to the window, through the preload script.
 export type MdlessApi = {
+  platform: string;
   home: () => Promise<string>;
   findRepos: () => Promise<FoundRepo[]>;
   listProjects: () => Promise<Project[]>;
