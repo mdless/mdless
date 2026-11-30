@@ -436,10 +436,16 @@ function NewTaskDialog({
         )}
         <div className="dialog-foot">
           <span className="ob-hint">
-            {mod}V to paste images · {mod}↵ to start planning
+            {mod}V to paste images
           </span>
-          <button className="btn btn-dark" disabled={!prompt.trim() || submitting}>
-            {submitting ? "Starting..." : "Create task"}
+          <button className="btn btn-dark" title={`Create task (${mod}↵)`} disabled={!prompt.trim() || submitting}>
+            {submitting ? (
+              "Starting..."
+            ) : (
+              <>
+                Create task <kbd className="btn-kbd">{mod}↵</kbd>
+              </>
+            )}
           </button>
         </div>
       </form>
