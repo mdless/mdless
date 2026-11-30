@@ -26,6 +26,8 @@ source: zendesk
 - [ ] Screenshots before and after
 ```
 
+The planner agent writes plans about the product, not the code: what the user sees, does and gains, with steps you can check. The build agent picks how to change the code.
+
 The title, the phases and the tasks come from the Markdown. `status` puts the plan in a stage: `backlog`, `plan`, `build`, `review`, `shipping` or `done`. Edit the file in any editor and the app updates.
 
 To delete a task, use `Delete` in the task view, or right-click it in the list. mdless stops its agent and removes the plan and its activity log from `~/.mdless`. Your repository, branch and worktree stay as they are.

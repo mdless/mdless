@@ -13,6 +13,7 @@ import { access, appendFile, mkdir, readFile, rm, writeFile } from "node:fs/prom
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
+import { buildPlannerPrompt } from "./plannerPrompt";
 
 const execFileAsync = promisify(execFile);
 
@@ -292,40 +293,6 @@ async function generateShortTitle(userPrompt: string): Promise<string | null> {
   }
 }
 
-function buildPlannerPrompt(
-  userPrompt: string,
-  projectPath: string,
-  imageAbsPaths: string[],
-  isNoProject: boolean,
-  shortTitle?: string | null,
-): string {
-  const imagesSection =
-    imageAbsPaths.length > 0
-      ? `\nAttached screenshots (inspect every one with the Read tool before writing the plan):\n${imageAbsPaths.map((p) => `- ${p}`).join("\n")}\n`
-      : "";
-
-  const repoGuidance = isNoProject
-    ? `This task is not tied to a specific repository (working directory is ${projectPath}). Inspect relevant files only if needed.`
-    : `You are running inside the repository at ${projectPath}. Use Read, Glob, and Grep to inspect the actual codebase first so your plan names real files, symbols, and patterns. Do NOT modify any file.`;
-
-  const titleRule = shortTitle
-    ? `- Line 1 MUST be \`# ${shortTitle}\` (keep this exact short title).`
-    : `- Line 1 MUST be a short, crisp \`# Title\` of 3 to 4 words written in the same language as the user's request.`;
-
-  return `You are writing an implementation plan for mdless from a user's initial request.
-
-${repoGuidance}
-
-User request:
-${userPrompt}
-${imagesSection}
-Output ONLY the Markdown plan body (no YAML front matter, no surrounding code fences, no preamble or commentary):
-${titleRule}
-- Follow with a concise 2–3 sentence summary of the goal and affected files.
-- Organize the work into 1–3 \`## Phase N · <Short Name>\` headings, each with concrete, actionable \`- [ ] ...\` steps referencing real files/components where applicable.
-- Keep it crisp, scannable, and directly executable by an engineer or coding agent.`;
-}
-
 export async function runPlanner(params: {
   planFile: string;
   projectPath: string;
@@ -350,7 +317,7 @@ export async function runPlanner(params: {
       await appendLog(planFile, { at: Date.now(), kind: "status", text: `Titled: ${shortTitle}` });
     }
 
-    // Step 2: full read-only codebase inspection + implementation plan.
+    // Step 2: read-only look at the project, then a product plan.
     runs.set(planFile, { kind: "plan", status: "running", detail: "Exploring the project…", startedAt });
     emit();
 
@@ -361,7 +328,7 @@ export async function runPlanner(params: {
       .map((p) => resolvePlanImagePath(planFile, p))
       .filter((p): p is string => p !== null);
 
-    const fullPrompt = buildPlannerPrompt(prompt, projectPath, imageAbsPaths, isNoProject, shortTitle);
+    const fullPrompt = buildPlannerPrompt({ userPrompt: prompt, projectPath, imageAbsPaths, isNoProject, shortTitle });
 
     const { text } = await runClaudeStream({
       cwd: projectPath,
@@ -491,6 +458,7 @@ function buildExecutionPrompt(params: {
 No human is watching this session. Maximize autonomy:
 - Never stop to ask questions or wait for approval. Pick reasonable defaults and complete the task end-to-end.
 - Plan file on disk: ${planFile}
+- The plan describes the product: what the user sees and does. Read the code and decide yourself how and where to build it.
 
 ${shipSection}
 ${imagesSection}
