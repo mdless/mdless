@@ -1,13 +1,14 @@
 {
   "name": "@mdless/desktop",
+  "productName": "mdless",
   "version": "0.0.0",
   "private": true,
   "description": "The mdless desktop app: your projects and their plans.",
   "main": "out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
+    "dev": "node scripts/electron-vite.mjs dev",
     "build": "electron-vite build",
-    "start": "electron-vite preview",
+    "start": "node scripts/electron-vite.mjs preview",
     "typecheck": "tsc --noEmit",
     "test": "bun test --pass-with-no-tests",
     "e2e": "electron-vite build && playwright test",

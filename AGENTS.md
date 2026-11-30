@@ -23,7 +23,7 @@ From the root, `bun run typecheck`, `bun run test` and `bun run build` run in ev
 
 ## Desktop app
 
-`bun run desktop` at the root starts the app with hot reload.
+`bun run desktop` at the root starts the app with hot reload. On macOS it runs a copy of Electron.app named `mdless` (made once, in `apps/desktop/node_modules/.cache`), so the menu bar and the Dock show `mdless`, not `Electron`.
 
 The local file system is the source of truth. The app has no server and no database:
 
