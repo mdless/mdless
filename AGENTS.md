@@ -21,7 +21,8 @@ From the root, `bun run typecheck`, `bun run test` and `bun run build` run in ev
 The local file system is the source of truth. The app has no server and no database:
 
 - `~/.mdless/projects/<slug>/project.json`: a project, which is a git repository on this computer that the user added.
-- `~/.mdless/projects/<slug>/plans/*.md`: the plans of that project. They live outside the repository, so planning never touches the code.
+- `~/.mdless/projects/<slug>/plans/*.md`: the tasks/plans of that project. They live outside the repository, so planning never touches the code.
+- `~/.mdless/assets/<checksum>.<ext>`: generic content-addressed blob store (like Active Storage) referenced via `asset://<key>` from any entity.
 - `MDLESS_HOME` replaces `~/.mdless`, for tests and demos.
 
 A plan is a Markdown file. The first `#` heading is the title, each `##` heading starts a phase, and each `- [ ]` or `- [x]` line is a task. The front matter holds `status` (`backlog`, `plan`, `build`, `review`, `shipping` or `done`) and `source` (where the request came from). The app watches `~/.mdless` and updates when a file changes.

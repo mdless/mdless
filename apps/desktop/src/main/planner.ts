@@ -1,8 +1,8 @@
-import { extractPlanImages, mergeGeneratedPlan } from "@mdless/core";
+import { extractPlanImages, mergeGeneratedPlan, resolvePlanImagePath } from "@mdless/core";
 import { spawn } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, join } from "node:path";
 
 export type PlanningStatus = {
   status: "running" | "error";
@@ -85,11 +85,11 @@ export async function runPlanner(params: {
 
   try {
     const existingRaw = await readFile(planFile, "utf8");
-    const planDir = dirname(planFile);
     const imageAbsPaths = extractPlanImages(existingRaw)
       .map((img) => img.path)
       .filter((p) => !/^https?:\/\//i.test(p))
-      .map((p) => resolve(planDir, p));
+      .map((p) => resolvePlanImagePath(planFile, p))
+      .filter((p): p is string => p !== null);
 
     const fullPrompt = buildPlannerPrompt(prompt, projectPath, imageAbsPaths, isNoProject);
 

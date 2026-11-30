@@ -8,10 +8,11 @@ import {
   mdlessHome,
   noProject,
   parseFrontMatter,
+  readAsset,
   readPlanAsset,
   removeProject,
-  savePlanImage,
-  type PlanImage,
+  saveAsset,
+  type AssetInput,
 } from "@mdless/core";
 import { BrowserWindow, app, ipcMain, shell } from "electron";
 import { watch, type FSWatcher } from "node:fs";
@@ -79,7 +80,7 @@ async function resolveProjectPath(slug: string): Promise<{ path: string; isNoPro
 
 ipcMain.handle("mdless:listPlans", () => listPlans());
 ipcMain.handle("mdless:listPlanning", () => getPlanningSnapshot());
-ipcMain.handle("mdless:createPlan", async (_event, project: string, prompt: string, images?: PlanImage[]) => {
+ipcMain.handle("mdless:createPlan", async (_event, project: string, prompt: string, images?: AssetInput[]) => {
   const file = await createPlan(project, prompt, { images, status: "plan", prompt });
   const target = await resolveProjectPath(project);
   void runPlanner({ planFile: file, projectPath: target.path, prompt, isNoProject: target.isNoProject });
@@ -95,9 +96,9 @@ ipcMain.handle("mdless:replan", async (_event, file: string) => {
 });
 ipcMain.handle("mdless:readPlan", (_event, file: string) => readFile(assertInsideHome(file), "utf8"));
 ipcMain.handle("mdless:writePlan", (_event, file: string, content: string) => writeFile(assertInsideHome(file), content, "utf8"));
-ipcMain.handle("mdless:addPlanImage", (_event, file: string, image: PlanImage) => savePlanImage(assertInsideHome(file), image));
-ipcMain.handle("mdless:readPlanAsset", (_event, file: string, relativePath: string) =>
-  readPlanAsset(assertInsideHome(file), relativePath),
+ipcMain.handle("mdless:saveAsset", (_event, input: AssetInput) => saveAsset(input));
+ipcMain.handle("mdless:readAsset", (_event, ref: string, contextFile?: string) =>
+  contextFile ? readPlanAsset(assertInsideHome(contextFile), ref) : readAsset(ref),
 );
 ipcMain.handle("mdless:openFile", async (_event, file: string) => {
   const error = await shell.openPath(file);

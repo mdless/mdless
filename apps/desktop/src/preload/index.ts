@@ -14,8 +14,8 @@ const api: MdlessApi = {
   listPlanning: () => ipcRenderer.invoke("mdless:listPlanning"),
   readPlan: (file) => ipcRenderer.invoke("mdless:readPlan", file),
   writePlan: (file, content) => ipcRenderer.invoke("mdless:writePlan", file, content),
-  addPlanImage: (file, image) => ipcRenderer.invoke("mdless:addPlanImage", file, image),
-  readPlanAsset: (file, relativePath) => ipcRenderer.invoke("mdless:readPlanAsset", file, relativePath),
+  saveAsset: (input) => ipcRenderer.invoke("mdless:saveAsset", input),
+  readAsset: (ref, contextFile) => ipcRenderer.invoke("mdless:readAsset", ref, contextFile),
   openFile: (file) => ipcRenderer.invoke("mdless:openFile", file),
   onChange: (callback) => {
     const listener = () => callback();

@@ -1,5 +1,6 @@
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
-import { basename, dirname, extname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
+import { ASSET_PROTOCOL, mimeForExtension, readAsset, resolveAssetPath, saveAsset, type AssetInput } from "./assets.ts";
 import { mdlessHome, projectsDir } from "./home.ts";
 import { NO_PROJECT_SLUG, listProjects, slugify } from "./projects.ts";
 
@@ -97,34 +98,14 @@ export async function listPlans(home = mdlessHome()): Promise<Plan[]> {
   return perProject.flat().sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-export type PlanImage = {
-  name?: string;
-  mimeType: string;
-  data: Uint8Array;
-};
+export type PlanImage = AssetInput;
 
 export type CreatePlanOptions = {
-  images?: PlanImage[];
+  images?: AssetInput[];
   home?: string;
   status?: Status;
   prompt?: string;
 };
-
-function imageExtension(mimeType: string): string {
-  switch (mimeType.toLowerCase()) {
-    case "image/jpeg":
-    case "image/jpg":
-      return "jpg";
-    case "image/webp":
-      return "webp";
-    case "image/gif":
-      return "gif";
-    case "image/svg+xml":
-      return "svg";
-    default:
-      return "png";
-  }
-}
 
 function shortHeadline(text: string): string {
   const first =
@@ -153,16 +134,12 @@ export async function createPlan(project: string, titleOrPrompt: string, homeOrO
 
   let imageBlock = "";
   if (images.length > 0) {
-    const assetsDir = join(dir, "assets");
-    await mkdir(assetsDir, { recursive: true });
     const lines: string[] = [];
     for (let i = 0; i < images.length; i++) {
       const img = images[i];
-      const ext = imageExtension(img.mimeType);
-      const assetName = `${slug}-${i + 1}.${ext}`;
-      await writeFile(join(assetsDir, assetName), img.data);
+      const stored = await saveAsset(img, home);
       const alt = img.name?.replace(/\.[^.]+$/, "").replace(/[\[\]]/g, "") || `Image ${i + 1}`;
-      lines.push(`![${alt}](assets/${assetName})`);
+      lines.push(`![${alt}](${stored.ref})`);
     }
     imageBlock = `\n${lines.join("\n")}\n`;
   }
@@ -221,22 +198,6 @@ export function mergeGeneratedPlan(existingRaw: string, generatedMarkdown: strin
   return `---\nstatus: ${nextStatus}\nsource: ${source}\ncreated: ${created}\n---\n\n${body}\n`;
 }
 
-function mimeFromExt(filePath: string): string {
-  switch (extname(filePath).toLowerCase()) {
-    case ".jpg":
-    case ".jpeg":
-      return "image/jpeg";
-    case ".webp":
-      return "image/webp";
-    case ".gif":
-      return "image/gif";
-    case ".svg":
-      return "image/svg+xml";
-    default:
-      return "image/png";
-  }
-}
-
 // Updates (or inserts) the "status" field in a plan's front matter.
 export function updatePlanStatus(content: string, status: Status): string {
   const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
@@ -264,29 +225,32 @@ export function togglePlanTask(content: string, taskIndex: number): string {
   return content.slice(0, offset) + lines.join("\n");
 }
 
-// Saves an image into <plans>/assets/<plan-slug>-<n>.<ext> and returns the relative Markdown path.
-export async function savePlanImage(planFile: string, image: PlanImage): Promise<string> {
-  const planDir = dirname(planFile);
-  const slug = basename(planFile, ".md");
-  const assetsDir = join(planDir, "assets");
-  await mkdir(assetsDir, { recursive: true });
-  const existing = new Set(await readdir(assetsDir).catch(() => [] as string[]));
-  const ext = imageExtension(image.mimeType);
-  let i = 1;
-  while ([...existing].some((f) => f.startsWith(`${slug}-${i}.`))) i++;
-  const assetName = `${slug}-${i}.${ext}`;
-  await writeFile(join(assetsDir, assetName), image.data);
-  return `assets/${assetName}`;
+// Resolves an image reference from a plan file: either generic "asset://<key>"
+// in ~/.mdless/assets/ or a legacy relative path inside the plan's directory.
+export function resolvePlanImagePath(planFile: string, ref: string, home = mdlessHome()): string | null {
+  if (ref.startsWith(ASSET_PROTOCOL)) return resolveAssetPath(ref, home);
+  const base = resolve(dirname(planFile));
+  const target = resolve(base, ref);
+  if (target !== base && !target.startsWith(base + sep)) return null;
+  return target;
 }
 
-// Safely reads an asset referenced relative to a plan file (stays inside the plan's folder).
-export async function readPlanAsset(planFile: string, relativePath: string): Promise<{ mimeType: string; data: Uint8Array } | null> {
-  const base = resolve(dirname(planFile));
-  const target = resolve(base, relativePath);
-  if (target !== base && !target.startsWith(base + sep)) return null;
+// Safely reads an asset referenced by a plan (supports generic "asset://" refs
+// and legacy relative paths inside the plan's directory).
+export async function readPlanAsset(
+  planFile: string,
+  ref: string,
+  home = mdlessHome(),
+): Promise<{ mimeType: string; data: Uint8Array } | null> {
+  if (ref.startsWith(ASSET_PROTOCOL)) {
+    const asset = await readAsset(ref, home);
+    return asset ? { mimeType: asset.mimeType, data: asset.data } : null;
+  }
+  const target = resolvePlanImagePath(planFile, ref, home);
+  if (!target) return null;
   try {
     const buf = await readFile(target);
-    return { mimeType: mimeFromExt(target), data: new Uint8Array(buf) };
+    return { mimeType: mimeForExtension(target), data: new Uint8Array(buf) };
   } catch {
     return null;
   }

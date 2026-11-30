@@ -1,6 +1,6 @@
-import type { FoundRepo, Plan, PlanImage, Project } from "@mdless/core";
+import type { AssetInput, FoundRepo, Plan, PlanImage, Project, StoredAsset } from "@mdless/core";
 
-export type { FoundRepo, Plan, PlanImage, Project };
+export type { AssetInput, FoundRepo, Plan, PlanImage, Project, StoredAsset };
 
 export type PlanningStatus = {
   status: "running" | "error";
@@ -17,13 +17,13 @@ export type MdlessApi = {
   addProjects: (paths: string[]) => Promise<Project[]>;
   removeProject: (slug: string) => Promise<void>;
   listPlans: () => Promise<Plan[]>;
-  createPlan: (project: string, prompt: string, images?: PlanImage[]) => Promise<string>;
+  createPlan: (project: string, prompt: string, images?: AssetInput[]) => Promise<string>;
   replan: (file: string) => Promise<void>;
   listPlanning: () => Promise<Record<string, PlanningStatus>>;
   readPlan: (file: string) => Promise<string>;
   writePlan: (file: string, content: string) => Promise<void>;
-  addPlanImage: (file: string, image: PlanImage) => Promise<string>;
-  readPlanAsset: (file: string, relativePath: string) => Promise<{ mimeType: string; data: Uint8Array } | null>;
+  saveAsset: (input: AssetInput) => Promise<StoredAsset>;
+  readAsset: (ref: string, contextFile?: string) => Promise<{ mimeType: string; data: Uint8Array } | null>;
   openFile: (file: string) => Promise<void>;
   // Calls back when a file changes in the mdless home. Returns a function that stops it.
   onChange: (callback: () => void) => () => void;

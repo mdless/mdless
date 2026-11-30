@@ -123,7 +123,7 @@ function PlanAssetImage({ planFile, src, alt }: { planFile: string; src: string;
     }
     let active = true;
     let objectUrl: string | null = null;
-    window.mdless.readPlanAsset(planFile, src).then((asset) => {
+    window.mdless.readAsset(src, planFile).then((asset) => {
       if (!active) return;
       if (!asset) {
         setMissing(true);

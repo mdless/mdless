@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readAsset, saveAsset } from "./assets.ts";
 import { findGitRepos } from "./discover.ts";
 import { githubSlug } from "./git.ts";
-import { createPlan, extractPlanImages, listPlans, mergeGeneratedPlan, parsePlan, readPlanAsset, savePlanImage, togglePlanTask, updatePlanStatus } from "./plans.ts";
+import { createPlan, extractPlanImages, listPlans, mergeGeneratedPlan, parsePlan, readPlanAsset, togglePlanTask, updatePlanStatus } from "./plans.ts";
 import { addProject, listProjects, removeProject } from "./projects.ts";
 
 let dir: string;
@@ -137,7 +138,7 @@ describe("plans", () => {
     expect(plans[0]).toMatchObject({ project: "app", title: "Add a CSV export", status: "backlog", source: "manual" });
   });
 
-  test("saves pasted images in plans/assets and links them from the plan", async () => {
+  test("saves pasted images in generic ~/.mdless/assets store with deduplication", async () => {
     const repo = join(dir, "code", "app");
     await makeRepo(repo);
     const project = await addProject(repo, home);
@@ -153,18 +154,28 @@ describe("plans", () => {
     });
 
     const content = await readFile(file, "utf8");
-    expect(content).toContain("![bug](assets/fix-modal-layout-1.png)");
-    expect(content).toContain("![Image 2](assets/fix-modal-layout-2.jpg)");
-    expect(new Uint8Array(await readFile(join(home, "projects", "app", "plans", "assets", "fix-modal-layout-1.png")))).toEqual(png);
-    expect(new Uint8Array(await readFile(join(home, "projects", "app", "plans", "assets", "fix-modal-layout-2.jpg")))).toEqual(jpg);
-    expect((await listPlans(home)).length).toBe(1);
+    const refs = extractPlanImages(content);
+    expect(refs.length).toBe(2);
+    expect(refs[0].alt).toBe("bug");
+    expect(refs[0].path).toMatch(/^asset:\/\/[0-9a-f]{16}\.png$/);
+    expect(refs[1].alt).toBe("Image 2");
+    expect(refs[1].path).toMatch(/^asset:\/\/[0-9a-f]{16}\.jpg$/);
 
-    const addedPath = await savePlanImage(file, { mimeType: "image/png", data: png });
-    expect(addedPath).toBe("assets/fix-modal-layout-3.png");
-    const asset = await readPlanAsset(file, addedPath);
-    expect(asset?.mimeType).toBe("image/png");
-    expect(asset?.data).toEqual(png);
-    expect(await readPlanAsset(file, "../../../etc/passwd")).toBeNull();
+    // Content-addressed deduplication: saving the same bytes returns the same key.
+    const dup = await saveAsset({ mimeType: "image/png", data: png }, home);
+    expect(dup.ref).toBe(refs[0].path);
+
+    const direct = await readAsset(refs[0].path, home);
+    expect(direct?.mimeType).toBe("image/png");
+    expect(direct?.data).toEqual(png);
+
+    const viaPlan = await readPlanAsset(file, refs[1].path, home);
+    expect(viaPlan?.mimeType).toBe("image/jpeg");
+    expect(viaPlan?.data).toEqual(jpg);
+
+    expect(await readAsset("asset://../../../etc/passwd", home)).toBeNull();
+    expect(await readPlanAsset(file, "../../../etc/passwd", home)).toBeNull();
+    expect((await listPlans(home)).length).toBe(1);
   });
 
   test("updates status and toggles task checkboxes in markdown", () => {
