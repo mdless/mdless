@@ -5,10 +5,11 @@
 # request. A push to main then runs semantic-release, which reads the commit
 # messages since the last tag that change apps/cli or packages/core (the CLI
 # bundles the core) and decides the next version (other pushes give no release):
-#   fix: / perf:                 -> patch
-#   feat:                        -> minor
-#   feat!: / BREAKING CHANGE:    -> major
-#   chore: / docs: / ci: / ...   -> no release
+#   fix(cli): / perf(cli):       -> patch
+#   feat(cli):                   -> minor
+#   feat(cli)!: / BREAKING CHANGE: -> major
+#   chore / docs / ci / ...      -> no release
+# The scope in the title never decides the release, only the changed files do.
 # If any check fails, nothing is published.
 name: Publish to npm
 
