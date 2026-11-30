@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { Plan, PlanningStatus, Project } from "../../shared/api";
+import type { Plan, PlanningStatus, Project, Theme } from "../../shared/api";
 import { NO_PROJECT, NO_PROJECT_SLUG } from "./format";
 import { Onboarding } from "./Onboarding";
 import { PlansPage } from "./PlansPage";
@@ -15,6 +15,7 @@ export function App() {
   const [openPlanFile, setOpenPlanFile] = useState<string | null>(null);
   const [openPrUrl, setOpenPrUrl] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [theme, setTheme] = useState<Theme>("system");
 
   const reload = useCallback(async () => {
     const [nextProjects, nextPlans, nextPlanning] = await Promise.all([
@@ -26,6 +27,16 @@ export function App() {
     setPlans(nextPlans);
     setPlanning(nextPlanning);
   }, []);
+
+  useEffect(() => {
+    window.mdless.getTheme().then(setTheme);
+  }, []);
+
+  // The main process switches nativeTheme, and the CSS follows prefers-color-scheme.
+  const changeTheme = (next: Theme) => {
+    setTheme(next);
+    void window.mdless.setTheme(next);
+  };
 
   useEffect(() => {
     reload();
@@ -83,6 +94,8 @@ export function App() {
         }}
         onAdd={() => setAdding(true)}
         onRemove={remove}
+        theme={theme}
+        onThemeChange={changeTheme}
       />
       {openPrUrl ? (
         <PrView url={openPrUrl} backLabel={openPlan ? openPlan.title : "Tasks"} onBack={() => setOpenPrUrl(null)} />

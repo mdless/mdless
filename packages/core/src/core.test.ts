@@ -29,6 +29,7 @@ import {
   updatePlanTitle,
 } from "./plans.ts";
 import { addProject, listProjects, removeProject } from "./projects.ts";
+import { readSettings, settingsFile, writeSettings } from "./settings.ts";
 
 let dir: string;
 let home: string;
@@ -359,5 +360,34 @@ describe("evidence", () => {
     expect(run(repo, "status", "--porcelain")).toBe("");
     expect(run(repo, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
     delete process.env.MDLESS_HOME;
+  });
+});
+
+describe("settings", () => {
+  const saved = process.env.MDLESS_HOME;
+  beforeEach(() => {
+    process.env.MDLESS_HOME = home;
+  });
+  afterEach(() => {
+    if (saved === undefined) delete process.env.MDLESS_HOME;
+    else process.env.MDLESS_HOME = saved;
+  });
+
+  test("defaults to the system theme", async () => {
+    expect(await readSettings()).toEqual({ theme: "system" });
+  });
+
+  test("reads back what it wrote", async () => {
+    await writeSettings({ theme: "dark" });
+    expect(await readSettings()).toEqual({ theme: "dark" });
+    expect(JSON.parse(await readFile(join(home, "settings.json"), "utf8"))).toEqual({ theme: "dark" });
+  });
+
+  test("falls back to defaults on a broken file", async () => {
+    await mkdir(home, { recursive: true });
+    await writeFile(settingsFile(), "{ not json");
+    expect(await readSettings()).toEqual({ theme: "system" });
+    await writeFile(settingsFile(), JSON.stringify({ theme: "purple" }));
+    expect(await readSettings()).toEqual({ theme: "system" });
   });
 });

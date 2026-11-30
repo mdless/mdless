@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
-import type { Plan, Project } from "../../shared/api";
+import { useEffect, useState, type ComponentType } from "react";
+import type { Plan, Project, Theme } from "../../shared/api";
 import { NO_PROJECT_SLUG, projectColor } from "./format";
 import logo from "./assets/logo.png";
-import { PlansIcon, PlusIcon, TerminalIcon } from "./icons";
+import { MonitorIcon, MoonIcon, PlansIcon, PlusIcon, SunIcon, TerminalIcon } from "./icons";
 
 type Props = {
   projects: Project[];
@@ -11,11 +11,19 @@ type Props = {
   onSelect: (slug: string | null) => void;
   onAdd: () => void;
   onRemove: (slug: string) => Promise<void>;
+  theme: Theme;
+  onThemeChange: (theme: Theme) => void;
 };
+
+const THEME_OPTIONS: { value: Theme; label: string; Icon: ComponentType }[] = [
+  { value: "system", label: "System", Icon: MonitorIcon },
+  { value: "light", label: "Light", Icon: SunIcon },
+  { value: "dark", label: "Dark", Icon: MoonIcon },
+];
 
 type MenuState = { project: Project; x: number; y: number };
 
-export function Sidebar({ projects, plans, selected, onSelect, onAdd, onRemove }: Props) {
+export function Sidebar({ projects, plans, selected, onSelect, onAdd, onRemove, theme, onThemeChange }: Props) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [confirming, setConfirming] = useState<Project | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -120,6 +128,24 @@ export function Sidebar({ projects, plans, selected, onSelect, onAdd, onRemove }
           </button>
         ))}
       </nav>
+
+      <div className="side-foot">
+        <div className="theme-seg" role="radiogroup" aria-label="Theme">
+          {THEME_OPTIONS.map(({ value, label, Icon }) => (
+            <button
+              key={value}
+              role="radio"
+              aria-checked={theme === value}
+              aria-label={label}
+              title={label}
+              className={theme === value ? "on" : ""}
+              onClick={() => onThemeChange(value)}
+            >
+              <Icon />
+            </button>
+          ))}
+        </div>
+      </div>
 
       {menu && (
         <div
