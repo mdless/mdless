@@ -82,7 +82,7 @@ export function PlansPage({ projects, project, plans, planning, onOpenPlan, onOp
                       plan={plan}
                       planningState={planning[plan.file] ?? null}
                       projectName={project ? null : (names.get(plan.project) ?? plan.project)}
-                      color={plan.project === NO_PROJECT_SLUG ? "#71717a" : projectColor(plan.project, slugs)}
+                      color={plan.project === NO_PROJECT_SLUG ? "var(--muted)" : projectColor(plan.project, slugs)}
                       onOpen={() => onOpenPlan(plan)}
                       onOpenPr={onOpenPr}
                       onContextMenu={(x, y) =>
@@ -386,7 +386,7 @@ function NewTaskDialog({
               <span
                 className="proj-dot"
                 style={{
-                  background: fixedProject.slug === NO_PROJECT_SLUG ? "#71717a" : projectColor(fixedProject.slug, slugs),
+                  background: fixedProject.slug === NO_PROJECT_SLUG ? "var(--muted)" : projectColor(fixedProject.slug, slugs),
                 }}
               />
               {fixedProject.name}

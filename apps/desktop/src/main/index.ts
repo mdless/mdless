@@ -1,6 +1,7 @@
 import {
   NO_PROJECT_SLUG,
   addProject,
+  isTheme,
   createPlan,
   deletePlan,
   findGitRepos,
@@ -11,11 +12,14 @@ import {
   parseFrontMatter,
   readAsset,
   readPlanAsset,
+  readSettings,
   removeProject,
   saveAsset,
+  writeSettings,
   type AssetInput,
+  type Theme,
 } from "@mdless/core";
-import { BrowserWindow, app, ipcMain, shell } from "electron";
+import { BrowserWindow, app, ipcMain, nativeTheme, shell } from "electron";
 import { watch, type FSWatcher } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
@@ -39,6 +43,12 @@ function assertInsideHome(file: string): string {
 }
 
 let window: BrowserWindow | null = null;
+let theme: Theme = "system";
+
+// Matches --canvas in styles.css, so the window does not flash before the page paints.
+function windowBackground(): string {
+  return nativeTheme.shouldUseDarkColors ? "#18181b" : "#ffffff";
+}
 let watcher: FSWatcher | null = null;
 
 function createWindow() {
@@ -48,7 +58,7 @@ function createWindow() {
     minWidth: 900,
     minHeight: 560,
     title: "mdless",
-    backgroundColor: "#ffffff",
+    backgroundColor: windowBackground(),
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
     autoHideMenuBar: true,
     icon,
@@ -73,6 +83,14 @@ async function watchHome() {
 }
 
 ipcMain.handle("mdless:home", () => mdlessHome());
+ipcMain.handle("mdless:getTheme", () => theme);
+ipcMain.handle("mdless:setTheme", async (_event, next: unknown) => {
+  if (!isTheme(next)) throw new Error("Unknown theme");
+  theme = next;
+  nativeTheme.themeSource = next;
+  window?.setBackgroundColor(windowBackground());
+  await writeSettings({ theme: next });
+});
 ipcMain.handle("mdless:findRepos", () => findGitRepos());
 ipcMain.handle("mdless:listProjects", () => listProjects());
 ipcMain.handle("mdless:addProjects", async (_event, paths: string[]) => {
@@ -147,6 +165,10 @@ app.whenReady().then(async () => {
   // the Electron icon unless we set ours.
   if (process.platform === "darwin") app.dock?.setIcon(icon);
   onPlanningChange((snapshot) => window?.webContents.send("mdless:planning", snapshot));
+  theme = (await readSettings()).theme;
+  nativeTheme.themeSource = theme;
+  // With "system", follow the OS when it switches between light and dark.
+  nativeTheme.on("updated", () => window?.setBackgroundColor(windowBackground()));
   await watchHome();
   createWindow();
   app.on("activate", () => {

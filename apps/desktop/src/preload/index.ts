@@ -4,6 +4,8 @@ import type { MdlessApi, PlanningStatus } from "../shared/api";
 const api: MdlessApi = {
   platform: process.platform,
   home: () => ipcRenderer.invoke("mdless:home"),
+  getTheme: () => ipcRenderer.invoke("mdless:getTheme"),
+  setTheme: (theme) => ipcRenderer.invoke("mdless:setTheme", theme),
   findRepos: () => ipcRenderer.invoke("mdless:findRepos"),
   listProjects: () => ipcRenderer.invoke("mdless:listProjects"),
   addProjects: (paths) => ipcRenderer.invoke("mdless:addProjects", paths),

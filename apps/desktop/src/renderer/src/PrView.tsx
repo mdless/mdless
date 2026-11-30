@@ -51,7 +51,7 @@ export function PrView({ url, backLabel, onBack }: Props) {
             <p className="confirm-copy">Could not load PR description: {error}</p>
           ) : pr === null ? (
             <div className="pr-loading">
-              <SpinnerIcon color="#0369a1" />
+              <SpinnerIcon color="var(--sky-fg)" />
               <span>Loading description…</span>
             </div>
           ) : pr.body.trim() ? (

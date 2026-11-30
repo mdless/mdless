@@ -1,6 +1,6 @@
-import type { AssetInput, FoundRepo, Plan, PlanImage, Project, StoredAsset } from "@mdless/core";
+import type { AssetInput, FoundRepo, Plan, PlanImage, Project, StoredAsset, Theme } from "@mdless/core";
 
-export type { AssetInput, FoundRepo, Plan, PlanImage, Project, StoredAsset };
+export type { AssetInput, FoundRepo, Plan, PlanImage, Project, StoredAsset, Theme };
 
 export type AgentLogEntry = {
   at: number;
@@ -26,6 +26,8 @@ export type PrDetails = {
 export type MdlessApi = {
   platform: string;
   home: () => Promise<string>;
+  getTheme: () => Promise<Theme>;
+  setTheme: (theme: Theme) => Promise<void>;
   findRepos: () => Promise<FoundRepo[]>;
   listProjects: () => Promise<Project[]>;
   addProjects: (paths: string[]) => Promise<Project[]>;

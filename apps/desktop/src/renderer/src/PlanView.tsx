@@ -79,7 +79,7 @@ export function PlanView({ plan, project, slugs, planningState, onOpenPr, onBack
                 <span
                   className="proj-dot"
                   style={{
-                    background: project.slug === NO_PROJECT_SLUG ? "#71717a" : projectColor(project.slug, slugs),
+                    background: project.slug === NO_PROJECT_SLUG ? "var(--muted)" : projectColor(project.slug, slugs),
                   }}
                 />
                 {project.name}

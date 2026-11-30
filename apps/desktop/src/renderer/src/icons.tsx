@@ -7,7 +7,7 @@ export function StatusIcon({ status }: { status: Status }) {
     case "backlog":
       return (
         <svg className="ring" viewBox="0 0 14 14">
-          <circle cx="7" cy="7" r="5.5" fill="none" stroke="#a1a1aa" strokeWidth="1.5" strokeDasharray="2 2" />
+          <circle cx="7" cy="7" r="5.5" fill="none" style={{ stroke: "var(--subtle)" }} strokeWidth="1.5" strokeDasharray="2 2" />
         </svg>
       );
     case "plan":
@@ -41,8 +41,8 @@ export function StatusIcon({ status }: { status: Status }) {
     case "done":
       return (
         <svg className="ring" viewBox="0 0 14 14">
-          <circle cx="7" cy="7" r="6" fill="#0a0a0a" />
-          <path d="M4.5 7.2l1.7 1.7 3.3-3.4" fill="none" stroke="#fff" strokeWidth="1.5" />
+          <circle cx="7" cy="7" r="6" style={{ fill: "var(--fg)" }} />
+          <path d="M4.5 7.2l1.7 1.7 3.3-3.4" fill="none" style={{ stroke: "var(--on-fg)" }} strokeWidth="1.5" />
         </svg>
       );
   }
@@ -53,13 +53,13 @@ export function ProgressRing({ done, total }: { done: number; total: number }) {
   const filled = total === 0 ? 0 : (done / total) * circumference;
   return (
     <svg viewBox="0 0 12 12" width="12" height="12">
-      <circle cx="6" cy="6" r="4.5" fill="none" stroke="#e4e4e7" strokeWidth="1.6" />
+      <circle cx="6" cy="6" r="4.5" fill="none" style={{ stroke: "var(--track)" }} strokeWidth="1.6" />
       <circle
         cx="6"
         cy="6"
         r="4.5"
         fill="none"
-        stroke="#0a0a0a"
+        style={{ stroke: "var(--fg)" }}
         strokeWidth="1.6"
         strokeDasharray={`${filled} ${circumference}`}
         transform="rotate(-90 6 6)"
@@ -97,8 +97,35 @@ export function TerminalIcon() {
 export function SpinnerIcon({ color = "#7c3aed" }: { color?: string }) {
   return (
     <svg className="ring spinner" viewBox="0 0 14 14" aria-label="Running">
-      <circle cx="7" cy="7" r="5.5" fill="none" stroke="#e4e4e7" strokeWidth="1.7" />
-      <path d="M7 1.5A5.5 5.5 0 0 1 12.5 7" fill="none" stroke={color} strokeWidth="1.7" strokeLinecap="round" />
+      <circle cx="7" cy="7" r="5.5" fill="none" style={{ stroke: "var(--track)" }} strokeWidth="1.7" />
+      <path d="M7 1.5A5.5 5.5 0 0 1 12.5 7" fill="none" style={{ stroke: color }} strokeWidth="1.7" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+// Theme picker icons: follow the system, light, dark.
+export function MonitorIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2" y="2.8" width="12" height="8.4" rx="1.6" />
+      <path d="M6 13.5h4M8 11.2v2.3" />
+    </svg>
+  );
+}
+
+export function SunIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+      <circle cx="8" cy="8" r="2.8" />
+      <path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M3.6 12.4l1-1M11.4 4.6l1-1" />
+    </svg>
+  );
+}
+
+export function MoonIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round">
+      <path d="M13.2 9.6A5.5 5.5 0 0 1 6.4 2.8a5.5 5.5 0 1 0 6.8 6.8z" />
     </svg>
   );
 }

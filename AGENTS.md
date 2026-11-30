@@ -32,6 +32,7 @@ The local file system is the source of truth. The app has no server and no datab
 - `~/.mdless/assets/<checksum>.<ext>`: generic content-addressed blob store (like Active Storage) referenced via `asset://<key>` from any entity.
 - `~/.mdless/worktrees/<project>/<task>`: isolated git worktrees created only when launching a build agent (never during planning).
 - `~/.mdless/runs/<project>/<task>.jsonl`: append-only agent activity log shown in a collapsed drawer inside the task view.
+- `~/.mdless/settings.json`: app-wide preferences, today only `theme` (`system`, `light` or `dark`). Missing or broken file means `{ "theme": "system" }`. The main process sets `nativeTheme.themeSource`, and `styles.css` follows `prefers-color-scheme`.
 - `MDLESS_HOME` replaces `~/.mdless`, for tests and demos.
 
 A plan is a Markdown file. The first `#` heading is the title, each `##` heading starts a phase, and each `- [ ]` or `- [x]` line is a task. The front matter holds `status` (`backlog`, `plan`, `build`, `review`, `shipping` or `done`) and `source` (where the request came from). The app watches `~/.mdless` and updates when a file changes.
