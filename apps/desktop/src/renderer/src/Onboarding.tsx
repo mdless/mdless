@@ -25,7 +25,7 @@ export function Onboarding({ existing, onDone, onCancel }: Props) {
   const visible = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     return (repos ?? []).filter((repo) => {
-      const text = `${repo.name} ${repo.path} ${repo.github ?? ""}`.toLowerCase();
+      const text = `${repo.name} ${tildify(repo.path)} ${repo.github ?? ""}`.toLowerCase();
       return words.every((word) => text.includes(word));
     });
   }, [repos, query]);
