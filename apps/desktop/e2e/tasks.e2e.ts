@@ -1,0 +1,91 @@
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test } from "./fixtures";
+
+const LOGIN_PLAN = `---
+status: plan
+source: manual
+---
+
+# Fix the login page
+
+## Phase 1 · Fix
+- [x] Find the bug
+- [ ] Fix it
+`;
+
+test("lists the tasks of every project and opens one", async ({ sandbox, launch }) => {
+  await sandbox.project("shop");
+  await sandbox.project("blog");
+  await sandbox.plan("shop", "fix-login", LOGIN_PLAN);
+  await sandbox.plan("blog", "new-post", "---\nstatus: backlog\n---\n\n# Write a new post\n");
+  const window = await launch();
+
+  const login = window.locator(".row", { hasText: "Fix the login page" });
+  await expect(login).toContainText("shop");
+  await expect(login).toContainText("1/2");
+  await expect(window.locator(".row", { hasText: "Write a new post" })).toContainText("blog");
+
+  await window.locator(".side").getByRole("button", { name: "blog" }).click();
+  await expect(window.locator(".row")).toHaveCount(1);
+  await window.locator(".side").getByRole("button", { name: "All tasks" }).click();
+
+  await login.click();
+  await expect(window.getByRole("button", { name: "← Tasks" })).toBeVisible();
+  await expect(window.locator(".crumb")).toContainText("Fix the login page");
+  await expect(window.getByText("Fix it", { exact: true })).toBeVisible();
+});
+
+test("creates a task and the agent writes its plan", async ({ sandbox, launch }) => {
+  await sandbox.project("shop");
+  const window = await launch();
+
+  await window.locator(".top").getByRole("button", { name: "+ New task" }).click();
+  await window.getByPlaceholder(/Describe what should change/).fill("Let users switch to a dark theme");
+  await window.getByRole("button", { name: /Create task/ }).click();
+
+  const row = window.locator(".row", { hasText: "Add dark mode" });
+  await expect(row).toContainText("0/3");
+  await expect(row).toContainText("2 phases");
+
+  const plans = join(sandbox.mdless, "projects", "shop", "plans");
+  const [file] = await readdir(plans);
+  const plan = await readFile(join(plans, file), "utf8");
+  expect(plan).toContain("status: plan");
+  expect(plan).toContain("# Add dark mode");
+  expect(plan).toContain("## Phase 1 · Theme");
+
+  // Two calls to the fake claude: the quick title, then the plan.
+  const calls = await sandbox.claudeCalls();
+  expect(calls).toHaveLength(2);
+  expect(calls[0]).toContain("--model haiku");
+  expect(calls[1]).toContain("--output-format stream-json");
+});
+
+test("shows edits made to a plan file outside the app", async ({ sandbox, launch }) => {
+  await sandbox.project("shop");
+  const file = await sandbox.plan("shop", "fix-login", LOGIN_PLAN);
+  const window = await launch();
+  await expect(window.locator(".row", { hasText: "Fix the login page" })).toBeVisible();
+
+  await writeFile(file, LOGIN_PLAN.replace("Fix the login page", "Fix the signup page").replace("- [ ] Fix it", "- [x] Fix it"));
+
+  const row = window.locator(".row", { hasText: "Fix the signup page" });
+  await expect(row).toContainText("2/2");
+  await expect(window.locator(".row", { hasText: "Fix the login page" })).toHaveCount(0);
+});
+
+test("deletes a task from the list", async ({ sandbox, launch }) => {
+  await sandbox.project("shop");
+  const file = await sandbox.plan("shop", "fix-login", LOGIN_PLAN);
+  const window = await launch();
+
+  await window.locator(".row", { hasText: "Fix the login page" }).click({ button: "right" });
+  await window.locator(".ctx-menu").getByRole("button", { name: "Delete task" }).click();
+  await window.locator(".confirm-dialog").getByRole("button", { name: "Delete task" }).click();
+
+  await expect(window.getByRole("heading", { name: "No tasks yet" })).toBeVisible();
+  expect(existsSync(file)).toBe(false);
+  expect(await sandbox.claudeCalls()).toHaveLength(0);
+});

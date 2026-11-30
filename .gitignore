@@ -4,3 +4,5 @@ node_modules/
 .mdless/logs/
 dist/
 .mdless-evidence/
+playwright-report/
+test-results/

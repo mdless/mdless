@@ -19,7 +19,7 @@ One repository with three parts, as Bun workspaces:
 
 Tool versions are in `mise.toml`. Run `mise install`, then `bun install` at the root.
 
-From the root, `bun run typecheck`, `bun run test` and `bun run build` run in every part. CI runs all three.
+From the root, `bun run typecheck`, `bun run test` and `bun run build` run in every part. `bun run e2e` runs the end-to-end tests of the desktop app. CI runs all four.
 
 ## Desktop app
 
@@ -34,10 +34,22 @@ The local file system is the source of truth. The app has no server and no datab
 - `~/.mdless/runs/<project>/<task>.jsonl`: append-only agent activity log shown in a collapsed drawer inside the task view.
 - `~/.mdless/settings.json`: app-wide preferences, today only `theme` (`system`, `light` or `dark`). Missing or broken file means `{ "theme": "system" }`. The main process sets `nativeTheme.themeSource`, and `styles.css` follows `prefers-color-scheme`.
 - `MDLESS_HOME` replaces `~/.mdless`, for tests and demos.
+- `MDLESS_CLAUDE` replaces the `claude` command that agents run, for tests.
 
 A plan is a Markdown file. The first `#` heading is the title, each `##` heading starts a phase, and each `- [ ]` or `- [x]` line is a task. The front matter holds `status` (`backlog`, `plan`, `build`, `review`, `shipping` or `done`) and `source` (where the request came from). The app watches `~/.mdless` and updates when a file changes.
 
 The window never reads files itself. It calls the main process through `window.mdless` (`src/preload/index.ts`, typed in `src/shared/api.ts`). Code that the CLI could use too goes in `packages/core`, with tests.
+
+### End-to-end tests
+
+`bun run e2e` builds the app and runs the tests in `apps/desktop/e2e/` with Playwright. Each test starts the real app in Electron and uses it like a user.
+
+- Each test gets its own temp folder: `HOME`, `MDLESS_HOME` and a log of the agent calls. Your files and `~/.mdless` are never touched.
+- `MDLESS_CLAUDE` points to `e2e/fake-claude.sh`, which answers right away with a fixed plan. The tests spend no tokens. The setup refuses to start the app without it.
+- Seed projects and plans with the `sandbox` fixture in `e2e/fixtures.ts`, then call `launch()`.
+- Name test files `*.e2e.ts`, so `bun test` skips them.
+- CI runs them on Linux, with `xvfb-run` as the screen. On failure, it uploads the Playwright report.
+- Add a test when you add or change a flow in the app.
 
 ## CLI
 
