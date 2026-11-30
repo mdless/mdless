@@ -1,8 +1,8 @@
-import { useEffect, useState, type ComponentType } from "react";
+import { useEffect, useState } from "react";
 import type { Plan, Project, Theme } from "../../shared/api";
 import { NO_PROJECT_SLUG, projectColor } from "./format";
 import logo from "./assets/logo.png";
-import { MonitorIcon, MoonIcon, PlansIcon, PlusIcon, SunIcon, TerminalIcon } from "./icons";
+import { MoonIcon, PlansIcon, PlusIcon, SunIcon, TerminalIcon } from "./icons";
 
 type Props = {
   projects: Project[];
@@ -14,12 +14,6 @@ type Props = {
   theme: Theme;
   onThemeChange: (theme: Theme) => void;
 };
-
-const THEME_OPTIONS: { value: Theme; label: string; Icon: ComponentType }[] = [
-  { value: "system", label: "System", Icon: MonitorIcon },
-  { value: "light", label: "Light", Icon: SunIcon },
-  { value: "dark", label: "Dark", Icon: MoonIcon },
-];
 
 type MenuState = { project: Project; x: number; y: number };
 
@@ -130,21 +124,15 @@ export function Sidebar({ projects, plans, selected, onSelect, onAdd, onRemove, 
       </nav>
 
       <div className="side-foot">
-        <div className="theme-seg" role="radiogroup" aria-label="Theme">
-          {THEME_OPTIONS.map(({ value, label, Icon }) => (
-            <button
-              key={value}
-              role="radio"
-              aria-checked={theme === value}
-              aria-label={label}
-              title={label}
-              className={theme === value ? "on" : ""}
-              onClick={() => onThemeChange(value)}
-            >
-              <Icon />
-            </button>
-          ))}
-        </div>
+        <button
+          className="theme-toggle"
+          aria-label="Dark mode"
+          aria-pressed={theme === "dark"}
+          title={theme === "dark" ? "Switch to light" : "Switch to dark"}
+          onClick={() => onThemeChange(theme === "dark" ? "light" : "dark")}
+        >
+          {theme === "dark" ? <SunIcon /> : <MoonIcon />}
+        </button>
       </div>
 
       {menu && (

@@ -374,8 +374,8 @@ describe("settings", () => {
     else process.env.MDLESS_HOME = saved;
   });
 
-  test("defaults to the system theme", async () => {
-    expect(await readSettings()).toEqual({ theme: "system" });
+  test("defaults to the light theme", async () => {
+    expect(await readSettings()).toEqual({ theme: "light" });
   });
 
   test("reads back what it wrote", async () => {
@@ -387,9 +387,9 @@ describe("settings", () => {
   test("falls back to defaults on a broken file", async () => {
     await mkdir(home, { recursive: true });
     await writeFile(settingsFile(), "{ not json");
-    expect(await readSettings()).toEqual({ theme: "system" });
+    expect(await readSettings()).toEqual({ theme: "light" });
     await writeFile(settingsFile(), JSON.stringify({ theme: "purple" }));
-    expect(await readSettings()).toEqual({ theme: "system" });
+    expect(await readSettings()).toEqual({ theme: "light" });
   });
 });
 

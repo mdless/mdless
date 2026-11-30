@@ -43,7 +43,7 @@ function assertInsideHome(file: string): string {
 }
 
 let window: BrowserWindow | null = null;
-let theme: Theme = "system";
+let theme: Theme = "light";
 
 // Matches --canvas in styles.css, so the window does not flash before the page paints.
 function windowBackground(): string {
@@ -167,7 +167,7 @@ app.whenReady().then(async () => {
   onPlanningChange((snapshot) => window?.webContents.send("mdless:planning", snapshot));
   theme = (await readSettings()).theme;
   nativeTheme.themeSource = theme;
-  // With "system", follow the OS when it switches between light and dark.
+  // Repaint the window background after each switch.
   nativeTheme.on("updated", () => window?.setBackgroundColor(windowBackground()));
   await watchHome();
   createWindow();

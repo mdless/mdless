@@ -83,4 +83,4 @@ The desktop app is in development and not released yet.
 - Delete a task with `Delete` in the task view, or right-click it in the list and pick `Delete task`. mdless asks first. It removes the plan and its agent activity from `~/.mdless`, and stops the agent if one is running. Your repository, branch and worktree are never touched.
 - Clicking a PR pill opens the PR description right inside mdless (use `⌘+click` / `Ctrl+click` to open it in your browser). Evidence images show there too, even for private repositories.
 - When a plan file changes, the page updates on its own.
-- The theme picker at the bottom of the sidebar switches between System, Light and Dark. The change applies right away and is kept in `~/.mdless/settings.json`. With System, the app follows macOS when it switches between light and dark.
+- One button at the bottom of the sidebar toggles between light and dark. Light is the default. The change applies right away and is kept in `~/.mdless/settings.json`.
