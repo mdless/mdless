@@ -17,13 +17,16 @@ One repository with three parts, as Bun workspaces:
 - `apps/desktop`: the desktop app (Electron, React). Lists your projects and their plans.
 - `packages/core`: `@mdless/core`, the code both apps share: finding git repositories, the projects in `~/.mdless`, and reading plans. Not published. The desktop app bundles it.
 
-Tool versions are in `mise.toml`. Run `mise install`, then `bun install` at the root.
+Tool versions are in `mise.toml`. Run `mise run setup` at the root: it installs Bun and Node, then the dependencies. T3 Code runs it on every new worktree.
 
 From the root, `bun run typecheck`, `bun run test` and `bun run build` run in every part. `bun run e2e` runs the end-to-end tests of the desktop app. CI runs all four.
 
 ## Desktop app
 
 `bun run desktop` at the root starts the app with hot reload. On macOS it runs a copy of Electron.app named `mdless` (made once, in `apps/desktop/node_modules/.cache`), so the menu bar and the Dock show `mdless`, not `Electron`.
+
+- Several worktrees can run the app at once. Vite picks the next free port.
+- They all share your real data in `~/.mdless`. To keep a copy apart, run `MDLESS_HOME=/some/folder bun run desktop`.
 
 The local file system is the source of truth. The app has no server and no database:
 

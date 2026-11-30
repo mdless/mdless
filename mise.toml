@@ -1,3 +1,7 @@
 [tools]
 bun = "1.3.8"
 node = "24"
+
+[tasks.setup]
+description = "Install tools and dependencies. Runs when a worktree is created."
+run = "bun install"
