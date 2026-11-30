@@ -120,3 +120,16 @@ npm lets you remove a version only in rare cases, and a version number can never
 - `mdless agent <name> --every <interval>` - Run the agent on repeat, waiting `<interval>` (eg `10m`) between runs
 - `mdless evidence render <html> <png>` - Render an HTML file to a PNG with headless Chrome
 - `mdless evidence publish <png...>` - Push images to the `mdless-evidence` branch and print `![alt](url)` lines for the PR body
+
+## Agent skills
+
+Skills live in `.agents/skills/` (Codex). `.claude/skills` is a symlink to it (Claude Code).
+
+Copied from Theo's [t3dotgg/tstack](https://github.com/t3dotgg/tstack) at `11e37a7` (MIT, see `.agents/skills/LICENSE-tstack`):
+
+- `sol-loop`: say "sol loop". Reviews the change with GPT Sol in rounds until both agree.
+- `full-send`: say "full send". Proves, reviews, files, babysits and merges a PR unattended.
+- `full-stop`: say "full stop". Same as `full-send`, but stops with the PR ready to merge.
+- `file-pr`, `babysit-pr`, `leaving-pr-comments`: used by the ones above.
+
+To update, copy the folders again from tstack. Keep local changes small, so updates stay easy.
