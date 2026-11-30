@@ -1,0 +1,110 @@
+import { useCallback, useEffect, useState } from "react";
+import type { Plan, PlanningStatus, Project } from "../../shared/api";
+import { NO_PROJECT, NO_PROJECT_SLUG } from "./format";
+import { Onboarding } from "./Onboarding";
+import { PlansPage } from "./PlansPage";
+import { PlanView } from "./PlanView";
+import { PrView } from "./PrView";
+import { Sidebar } from "./Sidebar";
+
+export function App() {
+  const [projects, setProjects] = useState<Project[] | null>(null);
+  const [plans, setPlans] = useState<Plan[]>([]);
+  const [planning, setPlanning] = useState<Record<string, PlanningStatus>>({});
+  const [selected, setSelected] = useState<string | null>(null);
+  const [openPlanFile, setOpenPlanFile] = useState<string | null>(null);
+  const [openPrUrl, setOpenPrUrl] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+
+  const reload = useCallback(async () => {
+    const [nextProjects, nextPlans, nextPlanning] = await Promise.all([
+      window.mdless.listProjects(),
+      window.mdless.listPlans(),
+      window.mdless.listPlanning(),
+    ]);
+    setProjects(nextProjects);
+    setPlans(nextPlans);
+    setPlanning(nextPlanning);
+  }, []);
+
+  useEffect(() => {
+    reload();
+    const stopFiles = window.mdless.onChange(reload);
+    const stopPlanning = window.mdless.onPlanningChange(setPlanning);
+    return () => {
+      stopFiles();
+      stopPlanning();
+    };
+  }, [reload]);
+
+  if (projects === null) return null;
+
+  if (projects.length === 0 || adding) {
+    return (
+      <Onboarding
+        existing={projects}
+        onCancel={projects.length > 0 ? () => setAdding(false) : undefined}
+        onDone={async () => {
+          setAdding(false);
+          await reload();
+        }}
+      />
+    );
+  }
+
+  const remove = async (slug: string) => {
+    await window.mdless.removeProject(slug);
+    if (selected === slug) setSelected(null);
+    setOpenPlanFile(null);
+    setOpenPrUrl(null);
+    await reload();
+  };
+
+  const project =
+    selected === NO_PROJECT_SLUG ? NO_PROJECT : (projects.find((p) => p.slug === selected) ?? null);
+  const openPlan = openPlanFile ? (plans.find((p) => p.file === openPlanFile) ?? null) : null;
+  const openPlanProject = openPlan
+    ? openPlan.project === NO_PROJECT_SLUG
+      ? NO_PROJECT
+      : (projects.find((p) => p.slug === openPlan.project) ?? null)
+    : null;
+  const slugs = projects.map((p) => p.slug);
+
+  return (
+    <div className="app">
+      <Sidebar
+        projects={projects}
+        plans={plans}
+        selected={project?.slug ?? null}
+        onSelect={(slug) => {
+          setSelected(slug);
+          setOpenPlanFile(null);
+          setOpenPrUrl(null);
+        }}
+        onAdd={() => setAdding(true)}
+        onRemove={remove}
+      />
+      {openPrUrl ? (
+        <PrView url={openPrUrl} backLabel={openPlan ? openPlan.title : "Tasks"} onBack={() => setOpenPrUrl(null)} />
+      ) : openPlan ? (
+        <PlanView
+          plan={openPlan}
+          project={openPlanProject}
+          slugs={slugs}
+          planningState={planning[openPlan.file] ?? null}
+          onOpenPr={(url) => setOpenPrUrl(url)}
+          onBack={() => setOpenPlanFile(null)}
+        />
+      ) : (
+        <PlansPage
+          projects={projects}
+          project={project}
+          plans={project ? plans.filter((p) => p.project === project.slug) : plans}
+          planning={planning}
+          onOpenPlan={(plan) => setOpenPlanFile(plan.file)}
+          onOpenPr={(url) => setOpenPrUrl(url)}
+        />
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,49 @@
+import type { AssetInput, FoundRepo, Plan, PlanImage, Project, StoredAsset } from "@mdless/core";
+
+export type { AssetInput, FoundRepo, Plan, PlanImage, Project, StoredAsset };
+
+export type AgentLogEntry = {
+  at: number;
+  kind: "status" | "tool" | "text" | "error";
+  text: string;
+};
+
+export type PlanningStatus = {
+  kind: "plan" | "build";
+  status: "running" | "error";
+  detail: string;
+  startedAt: number;
+};
+
+export type PrDetails = {
+  title: string;
+  body: string;
+  state: string;
+  url: string;
+};
+
+// What the main process offers to the window, through the preload script.
+export type MdlessApi = {
+  platform: string;
+  home: () => Promise<string>;
+  findRepos: () => Promise<FoundRepo[]>;
+  listProjects: () => Promise<Project[]>;
+  addProjects: (paths: string[]) => Promise<Project[]>;
+  removeProject: (slug: string) => Promise<void>;
+  listPlans: () => Promise<Plan[]>;
+  createPlan: (project: string, prompt: string, images?: AssetInput[]) => Promise<string>;
+  replan: (file: string) => Promise<void>;
+  launchBuild: (file: string) => Promise<void>;
+  readAgentLog: (file: string) => Promise<AgentLogEntry[]>;
+  readPr: (url: string) => Promise<PrDetails>;
+  openExternal: (url: string) => Promise<void>;
+  listPlanning: () => Promise<Record<string, PlanningStatus>>;
+  readPlan: (file: string) => Promise<string>;
+  writePlan: (file: string, content: string) => Promise<void>;
+  saveAsset: (input: AssetInput) => Promise<StoredAsset>;
+  readAsset: (ref: string, contextFile?: string) => Promise<{ mimeType: string; data: Uint8Array } | null>;
+  openFile: (file: string) => Promise<void>;
+  // Calls back when a file changes in the mdless home. Returns a function that stops it.
+  onChange: (callback: () => void) => () => void;
+  onPlanningChange: (callback: (snapshot: Record<string, PlanningStatus>) => void) => () => void;
+};

@@ -52,3 +52,23 @@ This file lists what mdless does today in plain English. It covers what you can 
 - `mdless` with no command shows a menu with `init` and `exit`.
 - `mdless --version` shows the version, and `mdless --help` shows the commands.
 - When an agent starts, mdless plays a short random sound. It plays once per command, not before each run of a loop.
+
+## Desktop app
+
+The desktop app is in development and not released yet.
+
+- On the first start, mdless finds the git repositories in your home folder, the most recent first, and you pick the projects to add.
+- You can search the repositories by name, folder or GitHub repository.
+- You can add more projects later with the + next to "Projects".
+- Right-click a project in the sidebar to open its folder or remove it from mdless (your repository on disk is never touched).
+- mdless keeps your projects and their plans in `~/.mdless`. It never writes in your repositories.
+- A built-in "No project" workspace (`~/`) is always available in the sidebar for general machine tasks not tied to a repository.
+- The tasks page shows the tasks of all projects, or of one project, grouped by stage: Backlog, Plan, Build, Review, Shipping and Done.
+- Each task shows its project, its title, its number of phases, how many steps are done, where the request came from and when the file last changed.
+- Done is folded by default. Click a stage to fold or unfold it.
+- "New task" takes your prompt (and pasted or dropped images, stored in the shared `~/.mdless/assets/` store), first runs a fast Claude Haiku call to set a 3–4 word title right away, then runs a read-only Claude planner agent to inspect the codebase and write the implementation plan while showing a live loading indicator.
+- Clicking a task opens its read-only implementation plan inside mdless (with embedded images), where you can follow progress, change its stage, or ask the planner agent to regenerate it.
+- Tasks in the `Plan` stage with a ready plan show a `Launch` button (both in the list and inside the task view) that creates an isolated git worktree in `~/.mdless/worktrees/`, runs an autonomous Claude build agent end-to-end, checks off steps live, opens a pull request by default, and moves the task to `Review`.
+- Inside a task view, a collapsed-by-default `Agent activity` drawer lets you inspect what the agent did or is doing live whenever you want, without cluttering the normal view.
+- Clicking a PR pill opens the PR description right inside mdless (use `⌘+click` / `Ctrl+click` to open it in your browser).
+- When a plan file changes, the page updates on its own.
