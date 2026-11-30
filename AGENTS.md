@@ -23,7 +23,7 @@ From the root, `bun run typecheck`, `bun run test` and `bun run build` run in ev
 
 ## Desktop app
 
-`bun run desktop` at the root starts the app with hot reload.
+`bun run desktop` at the root starts the app with hot reload. The window reloads on renderer changes; a change in `src/main` or `src/preload` rebuilds and restarts Electron (`electron-vite dev --watch`).
 
 The local file system is the source of truth. The app has no server and no database:
 
