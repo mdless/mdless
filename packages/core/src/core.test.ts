@@ -5,7 +5,18 @@ import { join } from "node:path";
 import { readAsset, saveAsset } from "./assets.ts";
 import { findGitRepos } from "./discover.ts";
 import { githubSlug } from "./git.ts";
-import { createPlan, extractPlanImages, listPlans, mergeGeneratedPlan, parsePlan, readPlanAsset, togglePlanTask, updatePlanStatus } from "./plans.ts";
+import {
+  createPlan,
+  extractPlanImages,
+  listPlans,
+  mergeGeneratedPlan,
+  parsePlan,
+  readPlanAsset,
+  togglePlanTask,
+  updatePlanFrontMatter,
+  updatePlanStatus,
+  updatePlanTitle,
+} from "./plans.ts";
 import { addProject, listProjects, removeProject } from "./projects.ts";
 
 let dir: string;
@@ -178,10 +189,22 @@ describe("plans", () => {
     expect((await listPlans(home)).length).toBe(1);
   });
 
-  test("updates status and toggles task checkboxes in markdown", () => {
+  test("updates status, front matter fields, and toggles task checkboxes in markdown", () => {
     const raw = "---\nstatus: backlog\nsource: manual\n---\n\n# Demo\n\n- [ ] First\n- [x] Second\n";
     expect(updatePlanStatus(raw, "build")).toContain("status: build");
     expect(updatePlanStatus("# No front matter\n", "plan")).toMatch(/^---\nstatus: plan\n---/);
+    const withBuild = updatePlanFrontMatter(raw, {
+      status: "build",
+      branch: "mdless/demo",
+      worktree: "/tmp/wt/demo",
+      pr: "https://github.com/mdless/mdless/pull/12",
+    });
+    const parsed = parsePlan(withBuild);
+    expect(parsed.status).toBe("build");
+    expect(parsed.branch).toBe("mdless/demo");
+    expect(parsed.worktree).toBe("/tmp/wt/demo");
+    expect(parsed.pr).toBe("https://github.com/mdless/mdless/pull/12");
+    expect(parsePlan(updatePlanTitle(raw, "Theme switcher UI")).title).toBe("Theme switcher UI");
     const flipped = togglePlanTask(raw, 0);
     expect(flipped).toContain("- [x] First");
     expect(flipped).toContain("- [x] Second");

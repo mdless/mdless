@@ -11,6 +11,14 @@ export function projectsDir(home = mdlessHome()): string {
   return join(home, "projects");
 }
 
+export function worktreesDir(home = mdlessHome()): string {
+  return join(home, "worktrees");
+}
+
+export function runsDir(home = mdlessHome()): string {
+  return join(home, "runs");
+}
+
 // Shows a path with ~ for the home folder, as people read it.
 export function tildify(path: string): string {
   const home = homedir();

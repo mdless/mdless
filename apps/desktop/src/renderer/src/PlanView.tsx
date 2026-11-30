@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import type { Plan, PlanningStatus, Project } from "../../shared/api";
+import type { AgentLogEntry, Plan, PlanningStatus, Project } from "../../shared/api";
 import { NO_PROJECT_SLUG, STATUSES, STATUS_LABELS, age, projectColor, type Status } from "./format";
 import { ProgressRing, SpinnerIcon, StatusIcon } from "./icons";
 
@@ -152,15 +152,26 @@ function PlanAssetImage({ planFile, src, alt }: { planFile: string; src: string;
 
 export function PlanView({ plan, project, slugs, planningState, onBack }: Props) {
   const [raw, setRaw] = useState<string | null>(null);
+  const [logOpen, setLogOpen] = useState(false);
+  const [log, setLog] = useState<AgentLogEntry[]>([]);
 
   const load = useCallback(async () => {
     const content = await window.mdless.readPlan(plan.file);
     setRaw(content);
   }, [plan.file]);
 
+  const loadLog = useCallback(async () => {
+    const entries = await window.mdless.readAgentLog(plan.file);
+    setLog(entries);
+  }, [plan.file]);
+
   useEffect(() => {
     void load();
   }, [load, plan.updatedAt]);
+
+  useEffect(() => {
+    void loadLog();
+  }, [loadLog, plan.updatedAt, planningState?.detail, planningState?.status]);
 
   const handleStatusChange = async (status: Status) => {
     if (raw === null) return;
@@ -170,8 +181,11 @@ export function PlanView({ plan, project, slugs, planningState, onBack }: Props)
   };
 
   const blocks = useMemo(() => (raw === null ? [] : parseBlocks(stripFrontMatter(raw))), [raw]);
-  const isPlanning = planningState?.status === "running";
+  const isRunning = planningState?.status === "running";
+  const isBuilding = isRunning && planningState.kind === "build";
   const isError = planningState?.status === "error";
+  const canLaunch = plan.status === "plan" && plan.tasksTotal > 0 && !isRunning;
+  const prMatch = plan.pr?.match(/\/pull\/(\d+)/);
 
   return (
     <main className="main">
@@ -199,16 +213,25 @@ export function PlanView({ plan, project, slugs, planningState, onBack }: Props)
         </div>
 
         <div className="plan-actions">
+          {canLaunch && (
+            <button
+              className="btn btn-dark"
+              onClick={() => void window.mdless.launchBuild(plan.file)}
+              title="Launch autonomous build agent in a worktree and open a PR"
+            >
+              Launch
+            </button>
+          )}
           <button
             className="btn"
-            disabled={isPlanning}
+            disabled={isRunning}
             onClick={() => void window.mdless.replan(plan.file)}
             title="Run the planner agent to regenerate this plan"
           >
-            {isPlanning ? "Planning…" : "Regenerate plan"}
+            {isRunning && !isBuilding ? "Planning…" : "Regenerate plan"}
           </button>
           <label className="stage-select">
-            {isPlanning ? <SpinnerIcon /> : <StatusIcon status={plan.status} />}
+            {isRunning ? <SpinnerIcon color={isBuilding ? "#d97706" : "#7c3aed"} /> : <StatusIcon status={plan.status} />}
             <select value={plan.status} onChange={(e) => void handleStatusChange(e.target.value as Status)}>
               {STATUSES.map((s) => (
                 <option key={s} value={s}>
@@ -220,11 +243,11 @@ export function PlanView({ plan, project, slugs, planningState, onBack }: Props)
         </div>
       </div>
 
-      {isPlanning && (
-        <div className="plan-banner">
-          <SpinnerIcon />
+      {isRunning && (
+        <div className={`plan-banner ${isBuilding ? "plan-banner-build" : ""}`}>
+          <SpinnerIcon color={isBuilding ? "#d97706" : "#7c3aed"} />
           <span>
-            <b>Writing implementation plan</b> · {planningState.detail}
+            <b>{isBuilding ? "Building in worktree" : "Writing implementation plan"}</b> · {planningState.detail}
           </span>
         </div>
       )}
@@ -232,9 +255,16 @@ export function PlanView({ plan, project, slugs, planningState, onBack }: Props)
       {isError && (
         <div className="plan-banner plan-banner-err">
           <span>
-            <b>Planning failed:</b> {planningState.detail}
+            <b>{planningState.kind === "build" ? "Build failed:" : "Planning failed:"}</b> {planningState.detail}
           </span>
-          <button className="btn" onClick={() => void window.mdless.replan(plan.file)}>
+          <button
+            className="btn"
+            onClick={() =>
+              void (planningState.kind === "build"
+                ? window.mdless.launchBuild(plan.file)
+                : window.mdless.replan(plan.file))
+            }
+          >
             Retry
           </button>
         </div>
@@ -248,6 +278,12 @@ export function PlanView({ plan, project, slugs, planningState, onBack }: Props)
                 <ProgressRing done={plan.tasksDone} total={plan.tasksTotal} />
                 {plan.tasksDone}/{plan.tasksTotal} steps
               </span>
+            )}
+            {plan.branch && <span className="pill mono">{plan.branch}</span>}
+            {plan.pr && (
+              <button className="pill pill-link" onClick={() => void window.mdless.openExternal(plan.pr!)}>
+                {prMatch ? `PR #${prMatch[1]}` : "Pull Request"} ↗
+              </button>
             )}
             {plan.source && <span className="pill">{plan.source}</span>}
             <span className="plan-updated">Updated {age(plan.updatedAt)}</span>
@@ -289,6 +325,27 @@ export function PlanView({ plan, project, slugs, planningState, onBack }: Props)
                 return <p key={i}>{renderInline(block.text)}</p>;
             }
           })}
+
+          {log.length > 0 && (
+            <section className="activity-drawer">
+              <button className="activity-toggle" onClick={() => setLogOpen((v) => !v)}>
+                <span className="chev">{logOpen ? "▾" : "▸"}</span>
+                <span>Agent activity</span>
+                <span className="activity-count">{log.length}</span>
+                {isRunning && <span className="activity-live">live</span>}
+              </button>
+              {logOpen && (
+                <div className="activity-list">
+                  {log.map((entry, idx) => (
+                    <div key={`${entry.at}-${idx}`} className={`activity-row kind-${entry.kind}`}>
+                      <span className="activity-time">{new Date(entry.at).toTimeString().slice(0, 8)}</span>
+                      <span className="activity-text">{entry.text}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
         </article>
       </div>
     </main>

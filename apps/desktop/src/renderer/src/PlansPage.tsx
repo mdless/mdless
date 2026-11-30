@@ -84,6 +84,11 @@ export function PlansPage({ projects, project, plans, planning, onOpenPlan }: Pr
   );
 }
 
+function prLabel(url: string): string {
+  const m = url.match(/\/pull\/(\d+)/);
+  return m ? `PR #${m[1]}` : "PR";
+}
+
 function TaskRow({
   plan,
   planningState,
@@ -97,12 +102,26 @@ function TaskRow({
   color: string;
   onOpen: () => void;
 }) {
-  const isPlanning = planningState?.status === "running";
+  const isRunning = planningState?.status === "running";
+  const isBuilding = isRunning && planningState.kind === "build";
   const isError = planningState?.status === "error";
+  const canLaunch = plan.status === "plan" && plan.tasksTotal > 0 && !isRunning;
 
   return (
-    <button className={`row ${isPlanning ? "is-planning" : ""}`} onClick={onOpen} title={plan.file}>
-      {isPlanning ? <SpinnerIcon /> : <StatusIcon status={plan.status} />}
+    <div
+      className={`row ${isRunning ? "is-planning" : ""}`}
+      role="button"
+      tabIndex={0}
+      onClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpen();
+        }
+      }}
+      title={plan.file}
+    >
+      {isRunning ? <SpinnerIcon color={isBuilding ? "#d97706" : "#7c3aed"} /> : <StatusIcon status={plan.status} />}
       <div className="title-wrap">
         {projectName && (
           <span className="proj-tag">
@@ -113,23 +132,49 @@ function TaskRow({
         <span className="title">{plan.title}</span>
       </div>
       <div className="meta">
-        {isPlanning && <span className="pill pill-planning">{planningState.detail}</span>}
+        {isRunning && (
+          <span className={`pill ${isBuilding ? "pill-building" : "pill-planning"}`}>{planningState.detail}</span>
+        )}
         {isError && (
           <span className="pill pill-error" title={planningState.detail}>
-            Plan failed
+            {planningState.kind === "build" ? "Build failed" : "Plan failed"}
           </span>
         )}
-        {!isPlanning && plan.phases.length > 1 && <span className="pill">{plan.phases.length} phases</span>}
-        {!isPlanning && plan.tasksTotal > 0 && (
+        {plan.pr && (
+          <button
+            className="pill pill-link"
+            onClick={(e) => {
+              e.stopPropagation();
+              void window.mdless.openExternal(plan.pr!);
+            }}
+            title={plan.pr}
+          >
+            {prLabel(plan.pr)} ↗
+          </button>
+        )}
+        {!isRunning && plan.phases.length > 1 && <span className="pill">{plan.phases.length} phases</span>}
+        {!isRunning && plan.tasksTotal > 0 && (
           <span className="pill">
             <ProgressRing done={plan.tasksDone} total={plan.tasksTotal} />
             {plan.tasksDone}/{plan.tasksTotal}
           </span>
         )}
-        {!isPlanning && plan.source && <span className="pill">{plan.source}</span>}
+        {canLaunch && (
+          <button
+            className="btn-launch"
+            onClick={(e) => {
+              e.stopPropagation();
+              void window.mdless.launchBuild(plan.file);
+            }}
+            title="Launch autonomous build agent in a worktree and open a PR"
+          >
+            Launch
+          </button>
+        )}
+        {!isRunning && !canLaunch && plan.source && <span className="pill">{plan.source}</span>}
         <span className="age">{age(plan.updatedAt)}</span>
       </div>
-    </button>
+    </div>
   );
 }
 

@@ -19,6 +19,9 @@ export type Plan = {
   title: string;
   status: Status;
   source: string | null;
+  branch: string | null;
+  worktree: string | null;
+  pr: string | null;
   phases: Phase[];
   tasksDone: number;
   tasksTotal: number;
@@ -67,6 +70,9 @@ export function parsePlan(text: string, fileName = "untitled.md") {
     title: title ?? basename(fileName, ".md").replace(/[-_]+/g, " "),
     status,
     source: data.source || null,
+    branch: data.branch || null,
+    worktree: data.worktree || null,
+    pr: data.pr || null,
     phases: phases.filter((phase) => phase.tasks.length > 0),
     tasksDone: tasks.filter((task) => task.done).length,
     tasksTotal: tasks.length,
@@ -192,19 +198,54 @@ export function mergeGeneratedPlan(existingRaw: string, generatedMarkdown: strin
     data.status && data.status !== "backlog" && (STATUSES as readonly string[]).includes(data.status)
       ? (data.status as Status)
       : "plan";
-  const source = data.source || "manual";
-  const created = data.created || new Date().toISOString().slice(0, 10);
+  const fmLines = [
+    `status: ${nextStatus}`,
+    `source: ${data.source || "manual"}`,
+    `created: ${data.created || new Date().toISOString().slice(0, 10)}`,
+  ];
+  if (data.branch) fmLines.push(`branch: ${data.branch}`);
+  if (data.worktree) fmLines.push(`worktree: ${data.worktree}`);
+  if (data.pr) fmLines.push(`pr: ${data.pr}`);
 
-  return `---\nstatus: ${nextStatus}\nsource: ${source}\ncreated: ${created}\n---\n\n${body}\n`;
+  return `---\n${fmLines.join("\n")}\n---\n\n${body}\n`;
+}
+
+// Updates, inserts, or removes flat key-value fields in a plan's YAML front matter.
+export function updatePlanFrontMatter(content: string, patch: Record<string, string | null | undefined>): string {
+  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  const entries: Array<[string, string]> = [];
+  if (match) {
+    for (const line of match[1].split(/\r?\n/)) {
+      const pair = line.match(/^([A-Za-z][\w-]*)\s*:\s*(.*)$/);
+      if (pair) entries.push([pair[1], pair[2].trim()]);
+    }
+  }
+  const map = new Map<string, string>(entries);
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === undefined) continue;
+    if (v === null || v === "") map.delete(k);
+    else map.set(k, v);
+  }
+  const fm = [...map.entries()].map(([k, v]) => `${k}: ${v}`).join("\n");
+  const rest = match ? content.slice(match[0].length) : `\n\n${content}`;
+  return `---\n${fm}\n---${rest}`;
+}
+
+// Updates (or inserts) the first "# " heading (title) in a plan file.
+export function updatePlanTitle(content: string, title: string): string {
+  const clean = title.replace(/^#+\s*/, "").replace(/^["'`]|["'`]$/g, "").trim();
+  if (!clean) return content;
+  const { body } = parseFrontMatter(content);
+  const offset = content.length - body.length;
+  if (/^#\s+.+$/m.test(body)) {
+    return content.slice(0, offset) + body.replace(/^#\s+.+$/m, `# ${clean}`);
+  }
+  return `${content.slice(0, offset)}# ${clean}\n\n${body.trimStart()}`;
 }
 
 // Updates (or inserts) the "status" field in a plan's front matter.
 export function updatePlanStatus(content: string, status: Status): string {
-  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-  if (!match) return `---\nstatus: ${status}\n---\n\n${content}`;
-  const fm = match[1];
-  const updated = /^status\s*:.*$/m.test(fm) ? fm.replace(/^status\s*:.*$/m, `status: ${status}`) : `status: ${status}\n${fm}`;
-  return `---\n${updated}\n---${content.slice(match[0].length)}`;
+  return updatePlanFrontMatter(content, { status });
 }
 
 // Flips the Nth task checkbox (0-based) in a plan's Markdown body.

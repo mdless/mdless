@@ -2,7 +2,14 @@ import type { AssetInput, FoundRepo, Plan, PlanImage, Project, StoredAsset } fro
 
 export type { AssetInput, FoundRepo, Plan, PlanImage, Project, StoredAsset };
 
+export type AgentLogEntry = {
+  at: number;
+  kind: "status" | "tool" | "text" | "error";
+  text: string;
+};
+
 export type PlanningStatus = {
+  kind: "plan" | "build";
   status: "running" | "error";
   detail: string;
   startedAt: number;
@@ -19,6 +26,9 @@ export type MdlessApi = {
   listPlans: () => Promise<Plan[]>;
   createPlan: (project: string, prompt: string, images?: AssetInput[]) => Promise<string>;
   replan: (file: string) => Promise<void>;
+  launchBuild: (file: string) => Promise<void>;
+  readAgentLog: (file: string) => Promise<AgentLogEntry[]>;
+  openExternal: (url: string) => Promise<void>;
   listPlanning: () => Promise<Record<string, PlanningStatus>>;
   readPlan: (file: string) => Promise<string>;
   writePlan: (file: string, content: string) => Promise<void>;

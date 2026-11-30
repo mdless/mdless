@@ -94,11 +94,11 @@ export function TerminalIcon() {
   );
 }
 
-export function SpinnerIcon() {
+export function SpinnerIcon({ color = "#7c3aed" }: { color?: string }) {
   return (
-    <svg className="ring spinner" viewBox="0 0 14 14" aria-label="Planning">
+    <svg className="ring spinner" viewBox="0 0 14 14" aria-label="Running">
       <circle cx="7" cy="7" r="5.5" fill="none" stroke="#e4e4e7" strokeWidth="1.7" />
-      <path d="M7 1.5A5.5 5.5 0 0 1 12.5 7" fill="none" stroke="#7c3aed" strokeWidth="1.7" strokeLinecap="round" />
+      <path d="M7 1.5A5.5 5.5 0 0 1 12.5 7" fill="none" stroke={color} strokeWidth="1.7" strokeLinecap="round" />
     </svg>
   );
 }

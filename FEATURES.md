@@ -66,6 +66,8 @@ The desktop app is in development and not released yet.
 - The tasks page shows the tasks of all projects, or of one project, grouped by stage: Backlog, Plan, Build, Review, Shipping and Done.
 - Each task shows its project, its title, its number of phases, how many steps are done, where the request came from and when the file last changed.
 - Done is folded by default. Click a stage to fold or unfold it.
-- "New task" takes your prompt (and pasted or dropped images, stored in the shared `~/.mdless/assets/` store) and launches a read-only Claude planner agent in the background to inspect the codebase, generate a clean title, and write the implementation plan while showing a live loading indicator.
+- "New task" takes your prompt (and pasted or dropped images, stored in the shared `~/.mdless/assets/` store), first runs a fast Claude Haiku call to set a 3–4 word title right away, then runs a read-only Claude planner agent to inspect the codebase and write the implementation plan while showing a live loading indicator.
 - Clicking a task opens its read-only implementation plan inside mdless (with embedded images), where you can follow progress, change its stage, or ask the planner agent to regenerate it.
+- Tasks in the `Plan` stage with a ready plan show a `Launch` button (both in the list and inside the task view) that creates an isolated git worktree in `~/.mdless/worktrees/`, runs an autonomous Claude build agent end-to-end, checks off steps live, opens a pull request by default, and moves the task to `Review`.
+- Inside a task view, a collapsed-by-default `Agent activity` drawer lets you inspect what the agent did or is doing live whenever you want, without cluttering the normal view.
 - When a plan file changes, the page updates on its own.

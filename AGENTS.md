@@ -2,6 +2,12 @@
 
 Mind less, ship more. Agent loops and plans from Markdown files.
 
+## Product philosophy
+
+- **Opinionated, minimal configuration:** pick strong defaults instead of exposing knobs or settings.
+- **Built for builders, not engineers:** hide git plumbing, file paths, and agent wiring behind clear actions (`New task`, `Launch`).
+- **Maximize autonomous agent runtime:** once a builder approves a plan and clicks `Launch`, the agent runs end-to-end autonomously in an isolated git worktree (`~/.mdless/worktrees/<project>/<task>`), checks off plan steps, verifies tests/builds, and opens a PR by default.
+
 ## Layout
 
 One repository with three parts, as Bun workspaces:
@@ -23,6 +29,8 @@ The local file system is the source of truth. The app has no server and no datab
 - `~/.mdless/projects/<slug>/project.json`: a project, which is a git repository on this computer that the user added.
 - `~/.mdless/projects/<slug>/plans/*.md`: the tasks/plans of that project. They live outside the repository, so planning never touches the code.
 - `~/.mdless/assets/<checksum>.<ext>`: generic content-addressed blob store (like Active Storage) referenced via `asset://<key>` from any entity.
+- `~/.mdless/worktrees/<project>/<task>`: isolated git worktrees created only when launching a build agent (never during planning).
+- `~/.mdless/runs/<project>/<task>.jsonl`: append-only agent activity log shown in a collapsed drawer inside the task view.
 - `MDLESS_HOME` replaces `~/.mdless`, for tests and demos.
 
 A plan is a Markdown file. The first `#` heading is the title, each `##` heading starts a phase, and each `- [ ]` or `- [x]` line is a task. The front matter holds `status` (`backlog`, `plan`, `build`, `review`, `shipping` or `done`) and `source` (where the request came from). The app watches `~/.mdless` and updates when a file changes.
