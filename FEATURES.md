@@ -14,7 +14,7 @@ This file lists what mdless does today in plain English. It covers what you can 
 - `mdless init` copies the default `orchestrator` agent into `.mdless/agents/`.
 - The `orchestrator` agent works through your GitHub issues and pull requests: it implements, reviews and fixes the work, and it leaves the merge to you.
 - `mdless init` does not replace a file that already exists, so your edits stay.
-- `mdless init` tells git to ignore the worktrees.
+- `mdless init` tells git to ignore the worktrees and the `.mdless-evidence/` folder.
 
 ## Agents
 
@@ -47,6 +47,14 @@ This file lists what mdless does today in plain English. It covers what you can 
 - Each run ends with a summary of the turns, the duration, and the cost.
 - mdless does not save this output to a file. When you close the terminal, it is gone.
 
+## Evidence
+
+- PRs opened by an agent include screenshots or a diagram, and the output of the checks.
+- `mdless evidence render <html> <png>` turns an HTML page into a PNG, with Chrome in the background.
+- `mdless evidence publish <png...>` uploads the images to a separate `mdless-evidence` branch and prints the lines to paste in the PR. Your PR stays clean.
+- If an agent cannot make an image, it says why in the PR.
+- `mdless init` tells git to ignore `.mdless-evidence/`, where agents keep the images.
+
 ## Other
 
 - `mdless` with no command shows a menu with `init` and `exit`.
@@ -70,8 +78,8 @@ The desktop app is in development and not released yet.
 - In the "New task" dialog, the "Create task" button shows its shortcut (`⌘↵` on macOS, `Ctrl+↵` elsewhere).
 - Clicking a task opens its read-only implementation plan inside mdless (with embedded images), where you can follow progress, change its stage, or ask the planner agent to regenerate it.
 - Long plans and long task lists scroll, while the header with `← Tasks`, `Launch` and the stage select stays fixed.
-- Tasks in the `Plan` stage with a ready plan show a `Launch` button (both in the list and inside the task view) that creates an isolated git worktree in `~/.mdless/worktrees/`, runs an autonomous Claude build agent end-to-end, checks off steps live, opens a pull request by default, and moves the task to `Review`.
+- Tasks in the `Plan` stage with a ready plan show a `Launch` button (both in the list and inside the task view) that creates an isolated git worktree in `~/.mdless/worktrees/`, runs an autonomous Claude build agent end-to-end, checks off steps live, opens a pull request by default with screenshots or a diagram and the output of the checks, and moves the task to `Review`.
 - Inside a task view, a collapsed-by-default `Agent activity` drawer lets you inspect what the agent did or is doing live whenever you want, without cluttering the normal view.
 - Delete a task with `Delete` in the task view, or right-click it in the list and pick `Delete task`. mdless asks first. It removes the plan and its agent activity from `~/.mdless`, and stops the agent if one is running. Your repository, branch and worktree are never touched.
-- Clicking a PR pill opens the PR description right inside mdless (use `⌘+click` / `Ctrl+click` to open it in your browser).
+- Clicking a PR pill opens the PR description right inside mdless (use `⌘+click` / `Ctrl+click` to open it in your browser). Evidence images show there too, even for private repositories.
 - When a plan file changes, the page updates on its own.

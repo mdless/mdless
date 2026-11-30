@@ -3,3 +3,4 @@ node_modules/
 .mdless/worktrees/
 .mdless/logs/
 dist/
+.mdless-evidence/

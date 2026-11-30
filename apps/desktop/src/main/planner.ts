@@ -1,5 +1,6 @@
 import {
   extractPlanImages,
+  inlineEvidenceImages,
   mergeGeneratedPlan,
   resolvePlanImagePath,
   runsDir,
@@ -142,6 +143,7 @@ function summarizeTool(name: string, input: Record<string, unknown> | undefined,
   }
   if (name === "Bash" && typeof input?.command === "string") {
     const cmd = input.command.toLowerCase();
+    if (cmd.includes("mdless evidence") || cmd.includes("cli@latest evidence")) return "Capturing evidence…";
     if (cmd.includes("gh pr create")) return "Opening for review…";
     if (cmd.includes("git push")) return "Sending changes up…";
     if (cmd.includes("git commit")) return "Saving the work…";
@@ -462,6 +464,17 @@ async function detectBranchPrUrl(cwd: string): Promise<string | null> {
   }
 }
 
+// Asks the build agent to prove the work in the PR body: images and checks.
+const EVIDENCE_SECTION = `### Evidence
+
+Every PR must show that the work is done well. Keep all evidence files in \`.mdless-evidence/\` in the worktree; never commit them. Run \`mdless evidence ...\` (or \`npx -y @mdless/cli@latest evidence ...\` if \`mdless\` is not on PATH).
+- UI change: start the app, take screenshots before and after the change, and save them as PNG in \`.mdless-evidence/\`.
+- No UI change: write a simple, clean HTML page (a flow, an ERD, or a before/after diagram of what changed) and render it with \`mdless evidence render .mdless-evidence/diagram.html .mdless-evidence/diagram.png\` (\`--width\`/\`--height\` set the size).
+- Publish the PNGs with \`mdless evidence publish .mdless-evidence/*.png\`. It pushes them to the \`mdless-evidence\` branch, outside the PR diff, and prints one Markdown image line per file.
+- In the PR body, add a \`## Evidence\` section with those \`![alt](url)\` lines (Markdown syntax, not \`<img>\`).
+- Always add a \`## Checks\` section with a short code block summarizing typecheck, test, and build results (eg the count of passing tests).
+- If you cannot make an image (no Chrome, no GitHub remote, the app will not start), say why in the PR body instead of leaving it out silently.`;
+
 function buildExecutionPrompt(params: {
   planFile: string;
   planContent: string;
@@ -483,8 +496,11 @@ function buildExecutionPrompt(params: {
 - If dependencies are missing in this fresh worktree, install them first (e.g. \`bun install\` / \`npm install\`).
 - As you finish each step, update ${planFile} to check off \`- [x]\` so the builder sees live progress in mdless.
 - Run the repository's typecheck, tests, and build checks and fix any failures before finishing.
-- Commit your work cleanly on \`${branch}\`, push it (\`git push -u origin ${branch}\`), and open a Pull Request by default using \`gh pr create\` with a clear title and summary.
-- Do NOT merge the PR. End your final message with the PR URL.`;
+- Commit your work cleanly on \`${branch}\` and push it (\`git push -u origin ${branch}\`).
+- Open a Pull Request with \`gh pr create --title "..." --body-file .mdless-evidence/pr.md\`: a clear title, a short summary, and the evidence below.
+- Do NOT merge the PR. End your final message with the PR URL.
+
+${EVIDENCE_SECTION}`;
 
   return `## You are running autonomously in mdless
 
@@ -506,6 +522,20 @@ export type PrDetails = {
   url: string;
 };
 
+// Evidence images live on the mdless-evidence branch. Raw GitHub URLs need a
+// login for private repositories, so fetch them with gh and show data URLs.
+async function loadEvidenceImage(slug: string, path: string): Promise<string | null> {
+  const encoded = path.split("/").map(encodeURIComponent).join("/");
+  const { stdout } = await execFileAsync(
+    "gh",
+    ["api", `repos/${slug}/contents/${encoded}?ref=mdless-evidence`, "-H", "Accept: application/vnd.github.raw"],
+    { env: buildEnv(), timeout: 15_000, encoding: "buffer", maxBuffer: 32 * 1024 * 1024 },
+  );
+  const ext = path.split(".").pop()?.toLowerCase() ?? "png";
+  const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "gif" ? "image/gif" : ext === "webp" ? "image/webp" : "image/png";
+  return `data:${mime};base64,${Buffer.from(stdout).toString("base64")}`;
+}
+
 export async function readPrDetails(url: string): Promise<PrDetails> {
   if (!/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/\d+/.test(url)) {
     throw new Error("Invalid GitHub PR URL");
@@ -518,7 +548,7 @@ export async function readPrDetails(url: string): Promise<PrDetails> {
   const parsed = JSON.parse(stdout) as Partial<PrDetails>;
   return {
     title: parsed.title ?? "Pull Request",
-    body: parsed.body ?? "",
+    body: await inlineEvidenceImages(parsed.body ?? "", loadEvidenceImage),
     state: parsed.state ?? "OPEN",
     url: parsed.url ?? url,
   };

@@ -11,7 +11,7 @@ import { PACKAGE_ROOT } from "../paths.js";
 
 const BUNDLED_PROMPTS_DIR = join(PACKAGE_ROOT, "src", "agents", "prompts");
 
-const GITIGNORE_ENTRIES = [".mdless/worktrees/"];
+const GITIGNORE_ENTRIES = [".mdless/worktrees/", ".mdless-evidence/"];
 
 function ensureGitignore(): void {
   const gitignore = join(process.cwd(), ".gitignore");

@@ -2,6 +2,7 @@
 import { Command } from "commander";
 import { select } from "@inquirer/prompts";
 import { agentCommand, listAgents, type AgentOptions } from "./commands/agent.js";
+import { evidencePublishCommand, evidenceRenderCommand } from "./commands/evidence.js";
 import { initCommand } from "./commands/init.js";
 import { packageVersion } from "./paths.js";
 import { withExitHandler } from "./utils.js";
@@ -90,6 +91,23 @@ program
     }
     agentCommand(name, options);
   });
+
+const evidence = program
+  .command("evidence")
+  .description("Make and publish evidence (screenshots, diagrams) for a pull request");
+
+evidence
+  .command("render <html> <png>")
+  .description("Render an HTML file to a PNG with headless Chrome")
+  .option("--width <px>", "Width of the image", (v) => parseInt(v, 10))
+  .option("--height <px>", "Height of the image", (v) => parseInt(v, 10))
+  .action(evidenceRenderCommand);
+
+evidence
+  .command("publish <files...>")
+  .description("Push images to the mdless-evidence branch and print Markdown links for the PR body")
+  .option("--branch <name>", "PR branch the images belong to (default: the current branch)")
+  .action(evidencePublishCommand);
 
 // If no arguments provided, show interactive mode
 if (process.argv.length <= 2) {

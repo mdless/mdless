@@ -142,12 +142,27 @@ Issue #<N>: <title>
 1. git worktree add .mdless/worktrees/issue-<N> -b mdless/issue-<N>   (reuse if it exists)
    cd .mdless/worktrees/issue-<N>
 2. Implement the minimal change that resolves the issue. No unrelated cleanup.
-3. git add -A && git commit -m "fix: <short summary>" && git push -u origin mdless/issue-<N>
-4. Open a DRAFT PR:
-   gh pr create --draft --title "<title>" --body "Closes #<N>
+3. Run the repo's typecheck, tests and build. Fix failures.
+4. git add -A && git commit -m "fix: <short summary>" && git push -u origin mdless/issue-<N>
+5. Evidence (keep files in .mdless-evidence/, never commit them):
+   - UI change: start the app, take before/after screenshots as PNG.
+   - No UI change: write a simple HTML page (flow, ERD or before/after diagram), then
+     mdless evidence render .mdless-evidence/diagram.html .mdless-evidence/diagram.png
+   - mdless evidence publish .mdless-evidence/*.png   → prints one ![alt](url) line per image
+   - If you cannot make an image, note why instead of omitting it silently.
+6. Write .mdless-evidence/pr.md:
+   Closes #<N>
 
-<summary>"
-5. If you get stuck (ambiguous issue, conflict you can't resolve), comment on the issue and stop — do not force a bad fix.
+   <summary>
+
+   ## Evidence
+   <the ![alt](url) lines from step 5, Markdown syntax, not <img>>
+
+   ## Checks
+   <code block: typecheck, test and build results, with the count of passing tests>
+7. Open a DRAFT PR:
+   gh pr create --draft --title "<title>" --body-file .mdless-evidence/pr.md
+8. If you get stuck (ambiguous issue, conflict you can't resolve), comment on the issue and stop — do not force a bad fix.
 
 Return: { branch, pr_number, summary, blocked: <reason or null> }
 ```
@@ -160,7 +175,7 @@ You review one pull request against a checklist, then exit. Do not merge, do not
 PR #<number> (head <headRefOid>), linked issue #<N>.
 
 1. gh pr diff <number>   and   gh issue view <N>
-2. Check: Correctness (solves the issue?), Scope (anything unrelated?), Bugs (off-by-one, null deref, missed error path, broken types?), Tests (if similar code has tests, are there new/updated ones?), Guidelines (clear violations of AGENTS.md/CLAUDE.md and nested ones). Do not flag subjective style.
+2. Check: Correctness (solves the issue?), Scope (anything unrelated?), Bugs (off-by-one, null deref, missed error path, broken types?), Tests (if similar code has tests, are there new/updated ones?), Evidence (does the PR show visual proof and the output of the checks?), Guidelines (clear violations of AGENTS.md/CLAUDE.md and nested ones). Do not flag subjective style.
 3. If you find unrelated changes, do NOT request them inline. Track them as a separate work unit: dedup locally by the files they touch, and only if no issue exists, create one with a `Scope-Ref: <files>` line. Reference that issue in a comment.
 4. Leave each actionable finding as an inline comment (these are scoped to this PR and safe for you to post):
    gh api repos/<owner>/<repo>/pulls/<number>/comments -f body='...' -f commit_id='<headRefOid>' -f path='...' -F line=... -f side='RIGHT'
