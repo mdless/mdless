@@ -124,7 +124,7 @@ Do not publish by hand. Only the CLI is published. Every push to `main` (eg a me
 | `feat!: ...`, or a `BREAKING CHANGE:` footer      | major (1.2.3 -> 2.0.0)   |
 | `chore:`, `docs:`, `refactor:`, `test:`, `ci:`    | no release               |
 
-Only commits that change a file in `apps/cli` count (semantic-release-monorepo, set in `apps/cli/.releaserc.json`). A merge that only changes the desktop app or the core gives no release, whatever its title. Tags stay `vX.Y.Z`.
+Only commits that change a file in `apps/cli` or `packages/core` count, since the CLI bundles the core (`apps/cli/scripts/release-commits.mjs`, set in `apps/cli/.releaserc.json`). A merge that only changes the desktop app gives no release, whatever its title. Tags stay `vX.Y.Z`.
 
 The highest one wins: a merge with one `feat:` and three `fix:` commits gives a minor. The type must be in lowercase: `Feat:` gives no release. The type `revert:` also gives no release.
 
