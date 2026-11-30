@@ -25,6 +25,12 @@ export function DeleteTaskDialog({ plan, isRunning, onClose, onDeleted }: Props)
   const confirm = async () => {
     setDeleting(true);
     setError(null);
+    // A window started before deletePlan existed still has the old preload.
+    if (typeof window.mdless.deletePlan !== "function") {
+      setError("App is out of date. Restart mdless.");
+      setDeleting(false);
+      return;
+    }
     try {
       await window.mdless.deletePlan(plan.file);
       onClose();
