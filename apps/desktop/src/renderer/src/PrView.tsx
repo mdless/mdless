@@ -37,7 +37,7 @@ export function PrView({ url, plan = null, planningState = null, backLabel, onBa
   const isRunning = planningState?.status === "running";
   const isMerging = isRunning && planningState?.kind === "merge";
   const isError = planningState?.status === "error" && planningState.kind === "merge";
-  const canMerge = Boolean(plan && plan.status === "review" && plan.pr && !isRunning);
+  const canMerge = Boolean(plan && (plan.status === "review" || plan.status === "shipping") && plan.pr && !isRunning);
 
   return (
     <main className="main">

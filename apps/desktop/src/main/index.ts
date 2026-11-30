@@ -58,7 +58,7 @@ function windowBackground(): string {
   return nativeTheme.shouldUseDarkColors ? "#18181b" : "#ffffff";
 }
 let watcher: FSWatcher | null = null;
-let activeSync: Promise<SyncSourcesResult> | null = null;
+let syncQueue: Promise<unknown> = Promise.resolve();
 
 function cliEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
@@ -68,13 +68,19 @@ function cliEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
+// Serializes source syncs so concurrent requests for different projects or updated
+// source settings run in order instead of returning another scope's in-flight result.
 function runSourcesSync(projectSlug?: string): Promise<SyncSourcesResult> {
-  if (activeSync) return activeSync;
   const target = projectSlug && projectSlug !== NO_PROJECT_SLUG ? projectSlug : undefined;
-  activeSync = syncAllProjectSources({ projectSlug: target, env: cliEnv() }).finally(() => {
-    activeSync = null;
-  });
-  return activeSync;
+  const run = syncQueue.then(() =>
+    syncAllProjectSources({
+      projectSlug: target,
+      env: cliEnv(),
+      canRemove: (file) => !getPlanningSnapshot()[file],
+    }),
+  );
+  syncQueue = run.catch(() => {});
+  return run;
 }
 
 function createWindow() {
@@ -200,6 +206,7 @@ ipcMain.handle("mdless:mergeTask", async (_event, file: string) => {
     projectPath: target.path,
     prUrl: data.pr,
     worktreePath: data.worktree || null,
+    mergedBranch: data.branch || null,
   });
 });
 ipcMain.handle("mdless:readAgentLog", (_event, file: string) => readAgentLog(assertInsideHome(file)));

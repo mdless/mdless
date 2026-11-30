@@ -453,12 +453,46 @@ describe("syncLocalDefaultBranch", () => {
     await gitCmd(other, ["commit", "-m", "feat: merged PR"]);
     await gitCmd(other, ["push", "origin", "main"]);
 
-    const res = await syncLocalDefaultBranch(repo, { worktreePath: wt });
+    const res = await syncLocalDefaultBranch(repo, { worktreePath: wt, mergedBranch: "mdless/feature" });
     expect(res).toEqual({ branch: "main", outcome: "updated", worktreeRemoved: true });
     expect(await readFile(join(repo, "merged.txt"), "utf8")).toBe("from pr\n");
     await expect(access(wt)).rejects.toThrow();
     const branches = await gitCmd(repo, ["branch"]);
     expect(branches).not.toContain("mdless/feature");
+  });
+
+  test("preserves task worktree when dirty, unpushed, or on a different branch", async () => {
+    const { repo, other } = await setupRemoteAndClone();
+    const wt = join(dir, "wt-dirty");
+    await gitCmd(repo, ["worktree", "add", "-b", "mdless/dirty-task", wt, "origin/main"]);
+    await gitCmd(wt, ["push", "-u", "origin", "mdless/dirty-task"]);
+
+    // Advance origin/main remotely.
+    await writeFile(join(other, "remote.txt"), "ok\n");
+    await gitCmd(other, ["add", "remote.txt"]);
+    await gitCmd(other, ["commit", "-m", "remote"]);
+    await gitCmd(other, ["push", "origin", "main"]);
+
+    // 1) Branch mismatch: worktree is preserved.
+    const mismatch = await syncLocalDefaultBranch(repo, { worktreePath: wt, mergedBranch: "mdless/other-branch" });
+    expect(mismatch.worktreeRemoved).toBe(false);
+    expect(mismatch.worktreeSkipReason).toBe("branch-mismatch");
+    await access(wt);
+
+    // 2) Dirty worktree: uncommitted edit is preserved.
+    await writeFile(join(wt, "wip.txt"), "uncommitted\n");
+    const dirty = await syncLocalDefaultBranch(repo, { worktreePath: wt, mergedBranch: "mdless/dirty-task" });
+    expect(dirty.worktreeRemoved).toBe(false);
+    expect(dirty.worktreeSkipReason).toBe("dirty");
+    expect(await readFile(join(wt, "wip.txt"), "utf8")).toBe("uncommitted\n");
+
+    // 3) Unpushed commit while remote branch still exists: preserved.
+    await gitCmd(wt, ["add", "wip.txt"]);
+    await gitCmd(wt, ["commit", "-m", "local unpushed work"]);
+    const unpushed = await syncLocalDefaultBranch(repo, { worktreePath: wt, mergedBranch: "mdless/dirty-task" });
+    expect(unpushed.worktreeRemoved).toBe(false);
+    expect(unpushed.worktreeSkipReason).toBe("unpushed");
+    await access(wt);
   });
 
   test("rebases cleanly when local main has unpushed commits", async () => {
@@ -704,6 +738,57 @@ describe("sources", () => {
     expect(reconciled.removed.length).toBe(1);
     const remainingIds = (await listPlans(home)).map((p) => p.sourceId).sort();
     expect(remainingIds).toEqual(["github:acme/shop#11", "sentry:555"]);
+  });
+
+  test("revalidates Backlog status before deleting a stale item moved during sync", async () => {
+    const repo = join(dir, "code", "shop-race");
+    await makeRepo(repo, "git@github.com:acme/shop.git");
+    let project = await addProject(repo, home);
+    project = await updateProjectSources(project.slug, ["github"], home);
+
+    await syncProjectSources(project, {
+      home,
+      runSync: async () => ({
+        items: [
+          {
+            source: "github",
+            sourceId: "github:acme/shop#77",
+            title: "Move me during sync",
+            body: "Initially backlog",
+          },
+          {
+            source: "github",
+            sourceId: "github:acme/shop#78",
+            title: "Actively planning during sync",
+            body: "Protected by canRemove",
+          },
+        ],
+        staleSourceIds: [],
+        errors: [],
+      }),
+    });
+
+    const plans = await listPlans(home);
+    const moved = plans.find((p) => p.sourceId === "github:acme/shop#77")!;
+    const active = plans.find((p) => p.sourceId === "github:acme/shop#78")!;
+
+    const res = await syncProjectSources(project, {
+      home,
+      canRemove: (file) => file !== active.file,
+      runSync: async () => {
+        // Simulate user clicking Plan while Claude was fetching remote issues.
+        await writeFile(moved.file, updatePlanStatus(await readFile(moved.file, "utf8"), "plan"));
+        return {
+          items: [],
+          staleSourceIds: ["github:acme/shop#77", "github:acme/shop#78"],
+          errors: [],
+        };
+      },
+    });
+
+    expect(res.removed).toEqual([]);
+    const afterIds = (await listPlans(home)).map((p) => p.sourceId).sort();
+    expect(afterIds).toEqual(["github:acme/shop#77", "github:acme/shop#78"]);
   });
 
   test("skips Claude completely when all sources are toggled off", async () => {

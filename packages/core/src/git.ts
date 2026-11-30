@@ -38,9 +38,10 @@ export async function lastActivity(repoPath: string): Promise<number> {
 }
 
 export type SyncDefaultBranchResult = {
-  branch: string;
-  outcome: "updated" | "rebased" | "dirty" | "conflict" | "no-remote";
+  branch: string | null;
+  outcome: "updated" | "rebased" | "dirty" | "conflict" | "no-remote" | "unknown-branch";
   worktreeRemoved: boolean;
+  worktreeSkipReason?: "dirty" | "unpushed" | "branch-mismatch";
 };
 
 async function runGit(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
@@ -48,7 +49,9 @@ async function runGit(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Pro
   return stdout.trim();
 }
 
-async function resolveDefaultBranch(repoPath: string, env?: NodeJS.ProcessEnv): Promise<string> {
+export async function resolveDefaultBranch(repoPath: string, env?: NodeJS.ProcessEnv): Promise<string | null> {
+  // Refresh origin/HEAD from remote when reachable so renamed/non-main default branches stay accurate.
+  await runGit(repoPath, ["remote", "set-head", "origin", "--auto"], env).catch(() => "");
   try {
     const ref = await runGit(repoPath, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], env);
     if (ref.startsWith("origin/")) return ref.slice("origin/".length);
@@ -62,23 +65,36 @@ async function resolveDefaultBranch(repoPath: string, env?: NodeJS.ProcessEnv): 
       return candidate;
     } catch {}
   }
-  try {
-    return (await runGit(repoPath, ["symbolic-ref", "--short", "HEAD"], env)) || "main";
-  } catch {
-    return "main";
-  }
+  return null;
 }
 
 // Fetches origin, updates the repository's local default branch (fast-forward or
 // clean rebase when local commits exist, aborting on conflict and never touching
-// dirty working trees), and optionally removes the merged task worktree.
+// dirty working trees), and safely removes the merged task worktree only when it
+// matches the task's recorded branch with no uncommitted edits or unpushed commits.
 export async function syncLocalDefaultBranch(
   repoPath: string,
-  options?: { worktreePath?: string | null; mergedBranch?: string | null; env?: NodeJS.ProcessEnv },
+  options?: {
+    worktreePath?: string | null;
+    mergedBranch?: string | null;
+    defaultBranch?: string | null;
+    env?: NodeJS.ProcessEnv;
+  },
 ): Promise<SyncDefaultBranchResult> {
   const env = options?.env;
   let worktreeRemoved = false;
-  let branchToDelete = options?.mergedBranch ?? null;
+  let worktreeSkipReason: SyncDefaultBranchResult["worktreeSkipReason"];
+
+  try {
+    await runGit(repoPath, ["fetch", "origin", "--prune"], env);
+  } catch {
+    return { branch: options?.defaultBranch ?? null, outcome: "no-remote", worktreeRemoved };
+  }
+
+  const defaultBranch = options?.defaultBranch || (await resolveDefaultBranch(repoPath, env));
+  if (!defaultBranch) {
+    return { branch: null, outcome: "unknown-branch", worktreeRemoved };
+  }
 
   if (options?.worktreePath && resolve(options.worktreePath) !== resolve(repoPath)) {
     const wt = options.worktreePath;
@@ -88,27 +104,40 @@ export async function syncLocalDefaultBranch(
       exists = true;
     } catch {}
     if (exists) {
-      if (!branchToDelete) {
-        branchToDelete = await runGit(wt, ["symbolic-ref", "--short", "HEAD"], env).catch(() => null);
+      const wtBranch = await runGit(wt, ["symbolic-ref", "--short", "HEAD"], env).catch(() => null);
+      const expectedBranch = options.mergedBranch?.trim() || null;
+      if (!expectedBranch || !wtBranch || wtBranch !== expectedBranch || wtBranch === defaultBranch) {
+        worktreeSkipReason = "branch-mismatch";
+      } else {
+        const wtDirty = await runGit(wt, ["status", "--porcelain"], env).catch(() => "dirty");
+        if (wtDirty.length > 0) {
+          worktreeSkipReason = "dirty";
+        } else {
+          // If the remote tracking branch still exists, make sure no unpushed local commits would be lost.
+          let hasUnpushed = false;
+          try {
+            await runGit(repoPath, ["show-ref", "--verify", "--quiet", `refs/remotes/origin/${expectedBranch}`], env);
+            const ahead = await runGit(wt, ["rev-list", "--count", `refs/remotes/origin/${expectedBranch}..HEAD`], env);
+            if (Number(ahead) > 0) hasUnpushed = true;
+          } catch {
+            // Remote branch already deleted by PR merge.
+          }
+
+          if (hasUnpushed) {
+            worktreeSkipReason = "unpushed";
+          } else {
+            try {
+              await runGit(repoPath, ["worktree", "remove", wt], env);
+              worktreeRemoved = true;
+              await runGit(repoPath, ["worktree", "prune"], env).catch(() => "");
+              await runGit(repoPath, ["branch", "-D", expectedBranch], env).catch(() => "");
+            } catch {
+              worktreeSkipReason = "dirty";
+            }
+          }
+        }
       }
-      try {
-        await runGit(repoPath, ["worktree", "remove", "--force", wt], env);
-        worktreeRemoved = true;
-      } catch {}
     }
-    await runGit(repoPath, ["worktree", "prune"], env).catch(() => "");
-  }
-
-  try {
-    await runGit(repoPath, ["fetch", "origin", "--prune"], env);
-  } catch {
-    return { branch: "main", outcome: "no-remote", worktreeRemoved };
-  }
-
-  const defaultBranch = await resolveDefaultBranch(repoPath, env);
-
-  if (branchToDelete && branchToDelete !== defaultBranch) {
-    await runGit(repoPath, ["branch", "-D", branchToDelete], env).catch(() => "");
   }
 
   const currentBranch = await runGit(repoPath, ["symbolic-ref", "--short", "HEAD"], env).catch(() => null);
@@ -116,26 +145,26 @@ export async function syncLocalDefaultBranch(
   if (currentBranch === defaultBranch) {
     const dirty = await runGit(repoPath, ["status", "--porcelain"], env).catch(() => "");
     if (dirty.length > 0) {
-      return { branch: defaultBranch, outcome: "dirty", worktreeRemoved };
+      return { branch: defaultBranch, outcome: "dirty", worktreeRemoved, ...(worktreeSkipReason ? { worktreeSkipReason } : {}) };
     }
     try {
       await runGit(repoPath, ["merge", "--ff-only", `origin/${defaultBranch}`], env);
-      return { branch: defaultBranch, outcome: "updated", worktreeRemoved };
+      return { branch: defaultBranch, outcome: "updated", worktreeRemoved, ...(worktreeSkipReason ? { worktreeSkipReason } : {}) };
     } catch {
       try {
         await runGit(repoPath, ["rebase", `origin/${defaultBranch}`], env);
-        return { branch: defaultBranch, outcome: "rebased", worktreeRemoved };
+        return { branch: defaultBranch, outcome: "rebased", worktreeRemoved, ...(worktreeSkipReason ? { worktreeSkipReason } : {}) };
       } catch {
         await runGit(repoPath, ["rebase", "--abort"], env).catch(() => "");
-        return { branch: defaultBranch, outcome: "conflict", worktreeRemoved };
+        return { branch: defaultBranch, outcome: "conflict", worktreeRemoved, ...(worktreeSkipReason ? { worktreeSkipReason } : {}) };
       }
     }
   }
 
   try {
     await runGit(repoPath, ["fetch", "origin", `${defaultBranch}:${defaultBranch}`], env);
-    return { branch: defaultBranch, outcome: "updated", worktreeRemoved };
+    return { branch: defaultBranch, outcome: "updated", worktreeRemoved, ...(worktreeSkipReason ? { worktreeSkipReason } : {}) };
   } catch {
-    return { branch: defaultBranch, outcome: "conflict", worktreeRemoved };
+    return { branch: defaultBranch, outcome: "conflict", worktreeRemoved, ...(worktreeSkipReason ? { worktreeSkipReason } : {}) };
   }
 }

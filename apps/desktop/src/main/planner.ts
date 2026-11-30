@@ -4,6 +4,7 @@ import {
   inlineEvidenceImages,
   mergeGeneratedPlan,
   parseFrontMatter,
+  resolveDefaultBranch,
   resolvePlanImagePath,
   runsDir,
   sanitizePlanTitle,
@@ -721,13 +722,41 @@ async function isPrMerged(url: string): Promise<boolean> {
   }
 }
 
+async function detectAuthoritativeDefaultBranch(projectPath: string, prUrl: string): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync("gh", ["repo", "view", "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"], {
+      cwd: projectPath,
+      env: buildEnv(),
+      timeout: 15_000,
+    });
+    const name = stdout.trim();
+    if (name) return name;
+  } catch {
+    // Fall back to git remote HEAD resolution.
+  }
+  const repoMatch = prUrl.match(/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/pull\/\d+/);
+  if (repoMatch) {
+    try {
+      const { stdout } = await execFileAsync(
+        "gh",
+        ["repo", "view", repoMatch[1], "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"],
+        { env: buildEnv(), timeout: 15_000 },
+      );
+      const name = stdout.trim();
+      if (name) return name;
+    } catch {}
+  }
+  return resolveDefaultBranch(projectPath, buildEnv());
+}
+
 export async function runMerger(params: {
   planFile: string;
   projectPath: string;
   prUrl: string;
   worktreePath: string | null;
+  mergedBranch?: string | null;
 }): Promise<void> {
-  const { planFile, projectPath, prUrl, worktreePath } = params;
+  const { planFile, projectPath, prUrl, worktreePath, mergedBranch = null } = params;
   if (runs.get(planFile)?.status === "running") return;
   const control = startControl(planFile);
   const startedAt = Date.now();
@@ -746,50 +775,85 @@ export async function runMerger(params: {
       }
     }
 
+    const defaultBranch = await detectAuthoritativeDefaultBranch(projectPath, prUrl);
+    checkStopped(control);
+
     const initialRaw = await readFile(planFile, "utf8");
     await writeFile(planFile, updatePlanFrontMatter(initialRaw, { status: "shipping" }), "utf8");
 
-    const prompt = `## You are running autonomously in mdless
+    // If the PR is already merged (e.g. resuming post-merge cleanup after a restart),
+    // skip launching the merge agent and go straight to syncing and marking Done.
+    let merged = await isPrMerged(prUrl);
+    checkStopped(control);
 
-The builder approved this task and clicked Merge. Your job is to get Pull Request ${prUrl} cleanly merged into the repository's default branch.
+    if (!merged) {
+      const targetGuidance = defaultBranch
+        ? `If the PR targets a stale/deleted base branch instead of the repository's default branch (\`${defaultBranch}\`), retarget it with \`gh pr edit ${prUrl} --base ${defaultBranch}\` and rebase/resolve any merge conflicts cleanly in ${cwd}.`
+        : `If the PR targets a stale/deleted base branch instead of the repository's default branch, retarget it to the default branch and rebase/resolve any merge conflicts cleanly in ${cwd}.`;
+
+      const prompt = `## You are running autonomously in mdless
+
+The builder approved this task and clicked Merge. Your job is to get Pull Request ${prUrl} cleanly merged into the repository's default branch${defaultBranch ? ` (\`${defaultBranch}\`)` : ""}.
 
 - Never stop to ask questions or wait for confirmation.
 - Inspect the PR state, base branch, conflicts, and CI checks using \`gh pr view ${prUrl}\` and \`gh pr checks ${prUrl}\`.
-- If the PR targets a stale/deleted base branch instead of the default branch (e.g. \`main\`), retarget it with \`gh pr edit ${prUrl} --base main\` and rebase/resolve any merge conflicts cleanly in ${cwd}.
+- ${targetGuidance}
 - If any CI checks fail or conflicts exist, fix them, verify checks locally, commit, and push.
 - Wait for required checks if they are still running, then merge with \`gh pr merge ${prUrl} --squash --delete-branch\` (fall back to \`--merge\` if squash merge is disabled).
 - Verify the PR state is \`MERGED\` before finishing.`;
 
-    await runClaudeStream({
-      cwd,
-      args: ["-p", prompt, "--dangerously-skip-permissions", "--verbose", "--output-format", "stream-json"],
-      planFile,
-      kind: "merge",
-      startedAt,
-      writingDetail: "Shipping it…",
-      control,
-    });
-    checkStopped(control);
+      await runClaudeStream({
+        cwd,
+        args: ["-p", prompt, "--dangerously-skip-permissions", "--verbose", "--output-format", "stream-json"],
+        planFile,
+        kind: "merge",
+        startedAt,
+        writingDetail: "Shipping it…",
+        control,
+      });
+      checkStopped(control);
 
-    const merged = await isPrMerged(prUrl);
-    if (!merged) {
-      throw new Error("The agent finished, but the pull request is not merged yet.");
+      merged = await isPrMerged(prUrl);
+      if (!merged) {
+        throw new Error("The agent finished, but the pull request is not merged yet.");
+      }
     }
 
     runs.set(planFile, { kind: "merge", status: "running", detail: "Updating your project…", startedAt });
     emit();
-    const sync = await syncLocalDefaultBranch(projectPath, { worktreePath, env: buildEnv() });
+    const sync = await syncLocalDefaultBranch(projectPath, {
+      worktreePath,
+      mergedBranch,
+      defaultBranch,
+      env: buildEnv(),
+    });
     checkStopped(control);
+    const branchLabel = sync.branch ?? defaultBranch ?? "default branch";
     const syncMsg =
       sync.outcome === "updated" || sync.outcome === "rebased"
-        ? `Local ${sync.branch} is up to date`
+        ? `Local ${branchLabel} is up to date`
         : sync.outcome === "dirty"
-          ? `Merged (skipped local ${sync.branch} sync because of uncommitted edits)`
+          ? `Merged (skipped local ${branchLabel} sync because of uncommitted edits)`
           : sync.outcome === "conflict"
-            ? `Merged (local ${sync.branch} has diverging commits; sync manually)`
-            : null;
+            ? `Merged (local ${branchLabel} has diverging commits; sync manually)`
+            : sync.outcome === "unknown-branch"
+              ? "Merged (could not determine default branch; skipped local sync)"
+              : null;
     if (syncMsg) {
       await appendLog(planFile, { at: Date.now(), kind: "status", text: syncMsg });
+    }
+    if (sync.worktreeSkipReason) {
+      const reasonText =
+        sync.worktreeSkipReason === "dirty"
+          ? "uncommitted edits"
+          : sync.worktreeSkipReason === "unpushed"
+            ? "unpushed local commits"
+            : "branch mismatch";
+      await appendLog(planFile, {
+        at: Date.now(),
+        kind: "status",
+        text: `Kept task worktree (${reasonText})`,
+      });
     }
 
     const latestRaw = await readFile(planFile, "utf8");
@@ -806,6 +870,14 @@ The builder approved this task and clicked Merge. Your job is to get Pull Reques
     emit();
   } catch (err) {
     if (control.stopped) return;
+    // If the PR is still open, restore Review so the task is never stuck in Shipping.
+    const stillOpen = !(await isPrMerged(prUrl).catch(() => false));
+    if (stillOpen) {
+      try {
+        const latestRaw = await readFile(planFile, "utf8");
+        await writeFile(planFile, updatePlanFrontMatter(latestRaw, { status: "review" }), "utf8");
+      } catch {}
+    }
     const message = err instanceof Error ? err.message : String(err);
     await appendLog(planFile, { at: Date.now(), kind: "error", text: message });
     runs.set(planFile, { kind: "merge", status: "error", detail: message.slice(0, 160), startedAt });

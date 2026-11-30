@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { claudeCommand } from "./claude.ts";
 import { mdlessHome } from "./home.ts";
-import { createPlan, deletePlan, listPlans } from "./plans.ts";
+import { createPlan, deletePlan, listPlans, parsePlan } from "./plans.ts";
 import { listProjects, resolveProjectSources, SOURCE_KINDS, type Project, type SourceKind } from "./projects.ts";
 
 const execFileAsync = promisify(execFile);
@@ -246,7 +247,28 @@ export async function runClaudeSourceSync(
     [
       "-p",
       prompt,
-      "--dangerously-skip-permissions",
+      "--permission-mode",
+      "plan",
+      "--allowedTools",
+      "Bash(gh issue list *)",
+      "Bash(gh issue view *)",
+      "mcp__github__*",
+      "mcp__sentry__*",
+      "mcp__linear__*",
+      "mcp__jira__*",
+      "--disallowedTools",
+      "Edit",
+      "Write",
+      "NotebookEdit",
+      "mcp__*__*create*",
+      "mcp__*__*update*",
+      "mcp__*__*delete*",
+      "mcp__*__*edit*",
+      "mcp__*__*close*",
+      "mcp__*__*comment*",
+      "mcp__*__*assign*",
+      "mcp__*__*resolve*",
+      "mcp__*__*merge*",
       "--no-session-persistence",
       "--output-format",
       "json",
@@ -266,6 +288,7 @@ export async function runClaudeSourceSync(
 export type SyncSourcesOptions = {
   home?: string;
   env?: NodeJS.ProcessEnv;
+  canRemove?: (planFile: string) => boolean;
   runSync?: (
     project: Project,
     enabledSources: SourceKind[],
@@ -320,13 +343,21 @@ export async function syncProjectSources(project: Project, options?: SyncSources
   }
 
   // Only remove stale Backlog tasks from sources that synced cleanly without errors.
-  // Tasks already moved to Plan/Build/Review/Shipping/Done are never auto-removed.
+  // Re-read each file immediately before deleting so tasks moved out of Backlog
+  // or started by the user while Claude was running are never deleted.
   const failedSources = new Set(payload.errors.map((e) => e.source.toLowerCase()));
   const removed: string[] = [];
   for (const staleId of payload.staleSourceIds) {
     const plan = backlogBySourceId.get(staleId);
     if (!plan) continue;
     if (plan.source && failedSources.has(plan.source.toLowerCase())) continue;
+    if (options?.canRemove && !options.canRemove(plan.file)) continue;
+    try {
+      const fresh = parsePlan(await readFile(plan.file, "utf8"));
+      if (fresh.status !== "backlog" || fresh.sourceId !== staleId) continue;
+    } catch {
+      continue;
+    }
     await deletePlan(plan.file, home);
     removed.push(plan.file);
   }

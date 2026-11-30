@@ -260,7 +260,7 @@ function TaskRow({
   const isError = planningState?.status === "error";
   const canPlan = plan.status === "backlog" && !isRunning;
   const canLaunch = plan.status === "plan" && plan.tasksTotal > 0 && !isRunning;
-  const canMerge = plan.status === "review" && Boolean(plan.pr) && !isRunning;
+  const canMerge = (plan.status === "review" || plan.status === "shipping") && Boolean(plan.pr) && !isRunning;
   const spinnerColor = isMerging ? "#0070f3" : isBuilding ? "#d97706" : "#7c3aed";
   const showRenamingPill = isRenaming && !(isRunning && planningState?.detail === "Picking a title…");
   const sourceLabel = formatSourceLabel(plan);
