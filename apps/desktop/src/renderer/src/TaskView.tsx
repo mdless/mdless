@@ -3,7 +3,8 @@ import type { AgentLogEntry, Task, PlanningStatus, Project } from "../../shared/
 import { NO_PROJECT_SLUG, STATUSES, STATUS_LABELS, age, formatSourceLabel, projectColor, type Status } from "./format";
 import { ProgressRing, SpinnerIcon, StatusIcon } from "./icons";
 import { DeleteTaskDialog } from "./DeleteTaskDialog";
-import { MarkdownDoc } from "./MarkdownDoc";
+import { CommentDialog } from "./CommentDialog";
+import { MarkdownDoc, type CommentTarget } from "./MarkdownDoc";
 
 type Props = {
   task: Task;
@@ -34,6 +35,7 @@ export function TaskView({ task, project, slugs, planningState, isRenaming = fal
   const [logOpen, setLogOpen] = useState(false);
   const [log, setLog] = useState<AgentLogEntry[]>([]);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [commentTarget, setCommentTarget] = useState<CommentTarget | null>(null);
 
   const load = useCallback(async () => {
     const content = await window.mdless.readTask(task.file);
@@ -67,6 +69,9 @@ export function TaskView({ task, project, slugs, planningState, isRenaming = fal
   const canPlan = task.status === "backlog" && !isRunning;
   const canLaunch = task.status === "plan" && task.stepsTotal > 0 && !isRunning;
   const canMerge = (task.status === "review" || task.status === "shipping") && Boolean(task.pr) && !isRunning;
+  // Comments go to the agent that wrote the plan, so only while planning and idle.
+  const canComment = task.status === "plan" && !isRunning;
+  const isRevising = Boolean(planningState?.revising);
   const spinnerColor = isMerging ? "#0070f3" : isBuilding ? "#d97706" : "#7c3aed";
   const prMatch = task.pr?.match(/\/pull\/(\d+)/);
   const sourceLabel = formatSourceLabel(task);
@@ -160,7 +165,16 @@ export function TaskView({ task, project, slugs, planningState, isRenaming = fal
         <div className={`plan-banner ${isMerging ? "plan-banner-merge" : isBuilding ? "plan-banner-build" : ""}`}>
           <SpinnerIcon color={spinnerColor} />
           <span>
-            <b>{isMerging ? "Shipping your task" : isBuilding ? "Building your task" : "Sketching your plan"}</b> ·{" "}
+            <b>
+              {isMerging
+                ? "Shipping your task"
+                : isBuilding
+                  ? "Building your task"
+                  : isRevising
+                    ? "Revising your plan"
+                    : "Sketching your plan"}
+            </b>{" "}
+            ·{" "}
             {planningState.detail}
           </span>
         </div>
@@ -174,22 +188,26 @@ export function TaskView({ task, project, slugs, planningState, isRenaming = fal
                 ? "Merge failed:"
                 : planningState.kind === "build"
                   ? "Build failed:"
-                  : "Planning failed:"}
+                  : isRevising
+                    ? "Revision failed:"
+                    : "Planning failed:"}
             </b>{" "}
             {planningState.detail}
           </span>
-          <button
-            className="btn"
-            onClick={() =>
-              void (planningState.kind === "merge"
-                ? window.mdless.mergeTask(task.file)
-                : planningState.kind === "build"
-                  ? window.mdless.launchBuild(task.file)
-                  : window.mdless.replan(task.file))
-            }
-          >
-            Retry
-          </button>
+          {!isRevising && (
+            <button
+              className="btn"
+              onClick={() =>
+                void (planningState.kind === "merge"
+                  ? window.mdless.mergeTask(task.file)
+                  : planningState.kind === "build"
+                    ? window.mdless.launchBuild(task.file)
+                    : window.mdless.replan(task.file))
+              }
+            >
+              Retry
+            </button>
+          )}
         </div>
       )}
 
@@ -229,7 +247,13 @@ export function TaskView({ task, project, slugs, planningState, isRenaming = fal
             <span className="plan-updated">Updated {age(task.updatedAt)}</span>
           </div>
 
-          {raw !== null && <MarkdownDoc markdown={stripFrontMatter(raw)} contextFile={task.file} />}
+          {raw !== null && (
+            <MarkdownDoc
+              markdown={stripFrontMatter(raw)}
+              contextFile={task.file}
+              onCommentLine={canComment ? setCommentTarget : undefined}
+            />
+          )}
 
           {(canPlan || canLaunch || canMerge) && (
             <div className="plan-cta">
@@ -285,6 +309,10 @@ export function TaskView({ task, project, slugs, planningState, isRenaming = fal
           )}
         </article>
       </div>
+
+      {commentTarget && canComment && (
+        <CommentDialog file={task.file} target={commentTarget} onClose={() => setCommentTarget(null)} />
+      )}
 
       {confirmingDelete && (
         <DeleteTaskDialog

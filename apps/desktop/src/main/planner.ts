@@ -2,12 +2,14 @@ import {
   claudeCommand,
   extractPlanImages,
   inlineEvidenceImages,
+  latestThread,
   mergeGeneratedPlan,
   parseFrontMatter,
   resolveDefaultBranch,
   resolvePlanImagePath,
   runsDir,
   sanitizePlanTitle,
+  saveThread,
   syncLocalDefaultBranch,
   updateTaskFrontMatter,
   updatePlanTitle,
@@ -23,7 +25,7 @@ const execFileAsync = promisify(execFile);
 
 export type AgentLogEntry = {
   at: number;
-  kind: "status" | "tool" | "text" | "error";
+  kind: "status" | "tool" | "text" | "error" | "comment";
   text: string;
 };
 
@@ -32,6 +34,8 @@ export type AgentRunStatus = {
   status: "running" | "error";
   detail: string;
   startedAt: number;
+  // The agent is revising the plan after a comment on one of its lines.
+  revising?: boolean;
 };
 
 type Listener = (snapshot: Record<string, AgentRunStatus>) => void;
@@ -171,7 +175,7 @@ function runClaudeStream(params: {
   startedAt: number;
   writingDetail: string;
   control: RunControl;
-}): Promise<{ text: string; allText: string }> {
+}): Promise<{ text: string; allText: string; sessionId: string | null }> {
   const { cwd, args, taskFile, kind, startedAt, writingDetail, control } = params;
   return new Promise((resolvePromise, rejectPromise) => {
     const child = spawn(claudeCommand(), args, {
@@ -186,6 +190,8 @@ function runClaudeStream(params: {
     let resultText = "";
     let lastAssistantText = "";
     let toolStep = 0;
+    let sessionId: string | null = null;
+    let resultError = "";
     const textChunks: string[] = [];
 
     const handleLine = (line: string) => {
@@ -196,13 +202,14 @@ function runClaudeStream(params: {
       } catch {
         return;
       }
+      if (typeof evt.session_id === "string" && evt.session_id) sessionId = evt.session_id;
       if (evt.type === "assistant" && Array.isArray(evt.message?.content)) {
         const texts: string[] = [];
         for (const block of evt.message.content) {
           if (block.type === "tool_use") {
             const summary = summarizeTool(String(block.name ?? "tool"), block.input, toolStep++);
             void appendLog(taskFile, { at: Date.now(), kind: "tool", text: summary });
-            runs.set(taskFile, { kind, status: "running", detail: summary, startedAt });
+            runs.set(taskFile, { ...runs.get(taskFile), kind, status: "running", detail: summary, startedAt });
             emit();
           } else if (block.type === "text" && typeof block.text === "string" && block.text.trim()) {
             const trimmed = block.text.trim();
@@ -210,7 +217,7 @@ function runClaudeStream(params: {
             textChunks.push(trimmed);
             const short = trimmed.split("\n")[0].slice(0, 140);
             void appendLog(taskFile, { at: Date.now(), kind: "text", text: short });
-            runs.set(taskFile, { kind, status: "running", detail: writingDetail, startedAt });
+            runs.set(taskFile, { ...runs.get(taskFile), kind, status: "running", detail: writingDetail, startedAt });
             emit();
           }
         }
@@ -228,6 +235,7 @@ function runClaudeStream(params: {
           }
         }
       } else if (evt.type === "result") {
+        if (evt.is_error && Array.isArray(evt.errors)) resultError = evt.errors.map(String).join("; ");
         if (typeof evt.result === "string" && evt.result.trim()) {
           resultText = evt.result.trim();
           textChunks.push(resultText);
@@ -259,10 +267,11 @@ function runClaudeStream(params: {
       }
       const text = resultText || lastAssistantText;
       if (code !== 0) {
-        rejectPromise(new Error(stderr.trim() || `claude exited with code ${code}`));
+        const detail = [stderr.trim(), resultError].filter(Boolean).join("\n");
+        rejectPromise(new Error(detail || `claude exited with code ${code}`));
         return;
       }
-      resolvePromise({ text, allText: textChunks.join("\n") });
+      resolvePromise({ text, allText: textChunks.join("\n"), sessionId });
     });
   });
 }
@@ -422,7 +431,7 @@ export async function runPlanner(params: {
 
     const fullPrompt = buildPlannerPrompt(prompt, projectPath, imageAbsPaths, isNoProject);
 
-    const { text } = await runClaudeStream({
+    const { text, sessionId } = await runClaudeStream({
       cwd: projectPath,
       args: [
         "-p",
@@ -447,6 +456,8 @@ export async function runPlanner(params: {
     const latestRaw = await readFile(taskFile, "utf8");
     const merged = mergeGeneratedPlan(latestRaw, text);
     await writeFile(taskFile, merged, "utf8");
+    // Keep the session, so comments on the plan can resume it with its context.
+    if (sessionId) await saveThread(taskFile, { id: sessionId, agent: "claude", cwd: projectPath }).catch(() => {});
     await appendLog(taskFile, { at: Date.now(), kind: "status", text: "Plan ready" });
     runs.delete(taskFile);
     emit();
@@ -455,6 +466,162 @@ export async function runPlanner(params: {
     const message = err instanceof Error ? err.message : String(err);
     await appendLog(taskFile, { at: Date.now(), kind: "error", text: message });
     runs.set(taskFile, { kind: "plan", status: "error", detail: message.slice(0, 160), startedAt });
+    emit();
+  } finally {
+    endControl(taskFile, control);
+  }
+}
+
+export type LineComment = {
+  // 1-based line number in the plan body (the file without its front matter).
+  lineNumber: number;
+  // The Markdown of that line, as written in the plan.
+  line: string;
+  comment: string;
+};
+
+const PLAN_FORMAT = `Output ONLY the full revised Markdown plan body (no YAML front matter, no surrounding code fences, no preamble or commentary):
+- Line 1 MUST be \`# <Title>\`: EXACTLY 5 or 6 words starting with an action verb, in the language of the plan.
+- Follow with a concise 2–3 sentence summary of the goal and affected files.
+- Organize the work into 1–3 \`## Phase N · <Short Name>\` headings, each with concrete, actionable \`- [ ] ...\` steps.
+- Keep every part of the plan the comment does not ask to change.`;
+
+function buildRevisionPrompt(params: {
+  body: string;
+  comment: LineComment;
+  resumed: boolean;
+  projectPath: string;
+  isNoProject: boolean;
+}): string {
+  const { body, comment, resumed, projectPath, isNoProject } = params;
+  const quoted = comment.line
+    .split("\n")
+    .map((l) => `> ${l}`)
+    .join("\n");
+  const intro = resumed
+    ? "The user read the plan you wrote and left a comment on one of its lines."
+    : `You are revising an implementation plan for mdless. ${
+        isNoProject
+          ? `This task is not tied to a specific repository (working directory is ${projectPath}). Inspect relevant files only if needed.`
+          : `You are running inside the repository at ${projectPath}. Use Read, Glob, and Grep to inspect the codebase when the comment needs it.`
+      }\n\nThe user read the plan below and left a comment on one of its lines.`;
+  return `${intro} Do NOT modify any file.
+
+Comment on line ${comment.lineNumber} of the plan:
+${quoted}
+
+${comment.comment.trim()}
+
+The current plan (it may have been edited since it was written):
+<plan>
+${body.trimEnd()}
+</plan>
+
+Revise the plan to address the comment.
+
+${PLAN_FORMAT}`;
+}
+
+// The text of a Markdown line, without its heading, bullet or checkbox marker.
+function plainLine(line: string): string {
+  return line.trim().replace(/^(#{1,6}\s+|[-*]\s+(\[[ xX]\]\s*)?)/, "");
+}
+
+// Sends a comment on one line of a plan to the agent. It resumes the session
+// that wrote the plan, so the agent keeps its context. With no session (older
+// tasks) or one Claude cannot find, it starts a new one with the plan as context.
+export async function runReviser(params: {
+  taskFile: string;
+  projectPath: string;
+  isNoProject?: boolean;
+  comment: LineComment;
+}): Promise<void> {
+  const { taskFile, projectPath, isNoProject = false, comment } = params;
+  if (runs.get(taskFile)?.status === "running") throw new Error("An agent is already working on this task.");
+  const control = startControl(taskFile);
+  const startedAt = Date.now();
+  runs.set(taskFile, { kind: "plan", status: "running", detail: "Revising the plan…", startedAt, revising: true });
+  emit();
+  await appendLog(taskFile, {
+    at: startedAt,
+    kind: "comment",
+    text: `Comment on “${plainLine(comment.line)}”: ${comment.comment.trim()}`,
+  });
+
+  const streamArgs = (prompt: string, resumeId?: string) => [
+    "-p",
+    prompt,
+    ...(resumeId ? ["--resume", resumeId] : []),
+    "--tools",
+    "Read,Glob,Grep",
+    "--dangerously-skip-permissions",
+    "--verbose",
+    "--output-format",
+    "stream-json",
+  ];
+  const stream = (cwd: string, args: string[]) =>
+    runClaudeStream({
+      cwd,
+      args,
+      taskFile,
+      kind: "plan",
+      startedAt,
+      writingDetail: "Revising the plan…",
+      control,
+    });
+
+  try {
+    const { body } = parseFrontMatter(await readFile(taskFile, "utf8"));
+    const thread = await latestThread(taskFile);
+    let result: Awaited<ReturnType<typeof runClaudeStream>> | null = null;
+    let cwd = projectPath;
+
+    if (thread) {
+      const reachable = await access(thread.cwd).then(
+        () => true,
+        () => false,
+      );
+      if (reachable) {
+        try {
+          const prompt = buildRevisionPrompt({ body, comment, resumed: true, projectPath, isNoProject });
+          result = await stream(thread.cwd, streamArgs(prompt, thread.id));
+          cwd = thread.cwd;
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          // Only a lost session starts over. Other errors keep the thread.
+          if (control.stopped || !/No conversation found/i.test(message)) throw err;
+          await appendLog(taskFile, {
+            at: Date.now(),
+            kind: "status",
+            text: "The planning session is gone, starting a new one",
+          });
+        }
+      }
+    }
+    checkStopped(control);
+
+    if (!result) {
+      runs.set(taskFile, { kind: "plan", status: "running", detail: "Revising the plan…", startedAt, revising: true });
+      emit();
+      const prompt = buildRevisionPrompt({ body, comment, resumed: false, projectPath, isNoProject });
+      result = await stream(projectPath, streamArgs(prompt));
+    }
+    checkStopped(control);
+
+    if (!result.text.trim()) throw new Error("Agent returned an empty plan.");
+    const latestRaw = await readFile(taskFile, "utf8");
+    await writeFile(taskFile, mergeGeneratedPlan(latestRaw, result.text), "utf8");
+    if (result.sessionId) {
+      await saveThread(taskFile, { id: result.sessionId, agent: "claude", cwd }, { previousId: thread?.id }).catch(() => {});
+    }
+    await appendLog(taskFile, { at: Date.now(), kind: "status", text: "Plan revised" });
+    runs.delete(taskFile);
+    emit();
+  } catch (err) {
+    if (control.stopped) return;
+    const message = err instanceof Error ? err.message : String(err);
+    await appendLog(taskFile, { at: Date.now(), kind: "error", text: message });
+    runs.set(taskFile, { kind: "plan", status: "error", detail: message.slice(0, 160), startedAt, revising: true });
     emit();
   } finally {
     endControl(taskFile, control);

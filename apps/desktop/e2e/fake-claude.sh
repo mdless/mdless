@@ -18,6 +18,20 @@ case "$*" in
 JSON
     exit 0
     ;;
+  # A session Claude cannot find, as the real one answers.
+  *"--resume missing"*)
+    echo '{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"missing","errors":["No conversation found with session ID: missing"]}'
+    exit 1
+    ;;
+  # A comment on a plan line resumes the planning session: answer with a
+  # revised plan.
+  *"--resume"*)
+    cat <<'JSON'
+{"type":"system","subtype":"init","session_id":"e2e","tools":[]}
+{"type":"result","num_turns":1,"duration_ms":10,"total_cost_usd":0,"result":"# Add dark mode\n\nA dark theme for the app.\n\n## Phase 1 · Theme\n- [ ] Add a dark palette\n- [ ] Follow the system setting\n- [ ] Save the choice\n\n## Phase 2 · Verify\n- [ ] Screenshots in both themes\n"}
+JSON
+    exit 0
+    ;;
 esac
 
 # The planner and builder calls read a stream of JSON events.

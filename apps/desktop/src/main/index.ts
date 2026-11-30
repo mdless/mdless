@@ -41,7 +41,9 @@ import {
   runBuilder,
   runMerger,
   runPlanner,
+  runReviser,
   stopRun,
+  type LineComment,
 } from "./planner";
 
 function assertInsideHome(file: string): string {
@@ -77,6 +79,17 @@ function withTaskLock<T>(taskFile: string, fn: () => Promise<T>): Promise<T> {
     });
   taskLocks.set(taskFile, cleanup);
   return next;
+}
+
+function parseLineComment(input: unknown): LineComment {
+  const value = (input ?? {}) as Record<string, unknown>;
+  const lineNumber = value.lineNumber;
+  const line = value.line;
+  const comment = value.comment;
+  if (typeof lineNumber !== "number" || !Number.isInteger(lineNumber) || lineNumber < 1) throw new Error("Invalid line number");
+  if (typeof line !== "string" || line.length > 2000) throw new Error("Invalid line");
+  if (typeof comment !== "string" || !comment.trim() || comment.length > 8000) throw new Error("Write a comment first");
+  return { lineNumber, line, comment: comment.trim() };
 }
 
 function cliEnv(): NodeJS.ProcessEnv {
@@ -190,6 +203,17 @@ ipcMain.handle("mdless:replan", async (_event, file: string) => {
     // concurrent stale-ticket deletion cannot delete this file after the lock releases.
     void runPlanner({ taskFile: safe, projectPath: target.path, prompt: body.trim(), isNoProject: target.isNoProject });
   });
+});
+// Sends a comment on one line of a plan to the agent, which revises the plan.
+ipcMain.handle("mdless:commentOnTask", async (_event, file: string, input: unknown) => {
+  const taskFile = assertInsideHome(file);
+  const comment = parseLineComment(input);
+  const { data } = parseFrontMatter(await readFile(taskFile, "utf8"));
+  if (data.status !== "plan") throw new Error("Only plans can take comments.");
+  if (getPlanningSnapshot()[taskFile]?.status === "running") throw new Error("An agent is already working on this task.");
+  const projectSlug = basename(dirname(dirname(taskFile)));
+  const target = await resolveProjectPath(projectSlug);
+  void runReviser({ taskFile, projectPath: target.path, isNoProject: target.isNoProject, comment }).catch(() => {});
 });
 ipcMain.handle("mdless:regenerateTitle", async (_event, file: string) => {
   const safe = assertInsideHome(file);

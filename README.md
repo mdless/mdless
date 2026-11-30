@@ -30,7 +30,9 @@ The title, the phases and the steps come from the Markdown. `status` puts the ta
 
 Each project can toggle external sources (`GitHub Issues`, `Sentry`, `Linear`, `Jira`) under `Sources`. Clicking `Sync` runs a read-only Claude session that uses your existing Claude tools and MCP connections — no tokens needed in mdless — to pull open items into `Backlog` with one-click `Plan` → `Launch` → `Merge`.
 
-To delete a task, use `Delete` in the task view, or right-click it in the list. mdless stops its agent and removes the task file and its activity log from `~/.mdless`. Your repository, branch and worktree stay as they are.
+To change a plan, hover one of its lines and click the `+` on its left. Write what should change and press `Send` (or `⌘↵`). The agent that wrote the plan gets your comment in the same Claude session, so it keeps its context, and rewrites the plan. mdless keeps that session as the thread of the task, in `~/.mdless/threads/<project>/<task>/<session id>.json`. Older tasks with no thread start a new session with the plan as context.
+
+To delete a task, use `Delete` in the task view, or right-click it in the list. mdless stops its agent and removes the task file, its activity log and its threads from `~/.mdless`. Your repository, branch and worktree stay as they are.
 
 ## Pull requests with evidence
 

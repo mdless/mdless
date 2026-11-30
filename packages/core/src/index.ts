@@ -8,3 +8,4 @@ export * from "./evidence.ts";
 export * from "./settings.ts";
 export * from "./claude.ts";
 export * from "./sources.ts";
+export * from "./threads.ts";
