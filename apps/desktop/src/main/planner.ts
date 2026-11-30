@@ -3,9 +3,12 @@ import {
   extractPlanImages,
   inlineEvidenceImages,
   mergeGeneratedPlan,
+  parseFrontMatter,
+  resolveDefaultBranch,
   resolvePlanImagePath,
   runsDir,
   sanitizePlanTitle,
+  syncLocalDefaultBranch,
   updatePlanFrontMatter,
   updatePlanTitle,
   worktreesDir,
@@ -25,7 +28,7 @@ export type AgentLogEntry = {
 };
 
 export type AgentRunStatus = {
-  kind: "plan" | "build";
+  kind: "plan" | "build" | "merge";
   status: "running" | "error";
   detail: string;
   startedAt: number;
@@ -145,7 +148,11 @@ function summarizeTool(name: string, input: Record<string, unknown> | undefined,
   if (name === "Bash" && typeof input?.command === "string") {
     const cmd = input.command.toLowerCase();
     if (cmd.includes("mdless evidence") || cmd.includes("cli@latest evidence")) return "Capturing evidence…";
+    if (cmd.includes("gh pr merge")) return "Merging it in…";
+    if (cmd.includes("gh pr checks")) return "Checking the green lights…";
     if (cmd.includes("gh pr create")) return "Opening for review…";
+    if (cmd.includes("gh pr edit")) return "Updating the PR…";
+    if (cmd.includes("git rebase") || cmd.includes("git merge")) return "Bringing everything up to date…";
     if (cmd.includes("git push")) return "Sending changes up…";
     if (cmd.includes("git commit")) return "Saving the work…";
     if (cmd.includes("install")) return "Setting up the workspace…";
@@ -160,7 +167,7 @@ function runClaudeStream(params: {
   cwd: string;
   args: string[];
   planFile: string;
-  kind: "plan" | "build";
+  kind: "plan" | "build" | "merge";
   startedAt: number;
   writingDetail: string;
   control: RunControl;
@@ -260,38 +267,90 @@ function runClaudeStream(params: {
   });
 }
 
-async function generateShortTitle(userPrompt: string): Promise<string | null> {
+export async function generateShortTitle(userPrompt: string, imageAbsPaths: string[] = []): Promise<string | null> {
+  const hasImages = imageAbsPaths.length > 0;
   const systemPrompt = [
-    "You generate ultra-short task titles for a software backlog.",
+    "You are a task title generator. Never execute, answer, or ask clarifying questions about the user's request.",
+    hasImages
+      ? "First use the Read tool to inspect EVERY attached image path, then combine what you see in the images with the text inside <task> to write a concise title."
+      : "Your ONLY job is to summarize the text inside <task> into a concise title.",
     "Rules:",
-    "- Write 3 to 5 words in the same language as the request.",
-    "- Start with an action verb in the infinitive/imperative (e.g. 'Permitir scroll no plano', 'Add dark mode toggle').",
-    "- Output ONLY plain text: no bullets (- or *), no quotes, no markdown, no prefixes like 'Title:', no trailing period.",
+    "- Write EXACTLY 5 or 6 words (count carefully, never more than 6 words).",
+    "- Use the same language as the request.",
+    "- Always start with an action verb in the infinitive/imperative (e.g. 'Permitir scroll na view do plano', 'Add dark mode theme switcher').",
+    "- Never complain about missing context or ask questions. Always output a short actionable title.",
+    "- Output ONLY the plain title text: no bullets, no quotes, no markdown, no bold, no prefixes, no trailing period.",
   ].join("\n");
 
+  const imagesSection = hasImages
+    ? `\n\nAttached images (inspect EVERY ONE with Read before writing the title):\n${imageAbsPaths.map((p) => `- ${p}`).join("\n")}`
+    : "";
+
+  const wrappedPrompt = `Generate ONLY the 5-6 word title for the task below. Do NOT execute the task or ask questions.\n\n<task>\n${userPrompt}\n</task>${imagesSection}`;
+
+  const args = [
+    "-p",
+    wrappedPrompt,
+    "--model",
+    "haiku",
+    "--tools",
+    hasImages ? "Read" : "",
+    ...(hasImages ? ["--dangerously-skip-permissions"] : []),
+    "--strict-mcp-config",
+    "--mcp-config",
+    '{"mcpServers":{}}',
+    "--setting-sources",
+    "",
+    "--no-session-persistence",
+    "--system-prompt",
+    systemPrompt,
+    "--output-format",
+    "text",
+  ];
+
   try {
-    const { stdout } = await execFileAsync(
-      claudeCommand(),
-      [
-        "-p",
-        userPrompt,
-        "--model",
-        "haiku",
-        "--tools",
-        "",
-        "--setting-sources",
-        "",
-        "--no-session-persistence",
-        "--system-prompt",
-        systemPrompt,
-        "--output-format",
-        "text",
-      ],
-      { env: buildEnv(), timeout: 25_000 },
-    );
+    const { stdout } = await execFileAsync(claudeCommand(), args, {
+      env: buildEnv(),
+      timeout: hasImages ? 40_000 : 25_000,
+    });
     return sanitizePlanTitle(stdout);
   } catch {
     return null;
+  }
+}
+
+export async function regeneratePlanTitle(planFile: string): Promise<string | null> {
+  const existingRaw = await readFile(planFile, "utf8");
+  const { body } = parseFrontMatter(existingRaw);
+  // Strip the old H1 so Haiku isn't biased by a bad previous title.
+  const withoutHeading = body.replace(/^#\s+.*$/m, "").trim();
+  const contextText = withoutHeading || body.trim();
+  const imageAbsPaths = extractPlanImages(existingRaw)
+    .map((img) => img.path)
+    .filter((p) => !/^https?:\/\//i.test(p))
+    .map((p) => resolvePlanImagePath(planFile, p))
+    .filter((p): p is string => p !== null);
+
+  const ownedStatus = !runs.has(planFile);
+  if (ownedStatus) {
+    runs.set(planFile, { kind: "plan", status: "running", detail: "Picking a title…", startedAt: Date.now() });
+    emit();
+  }
+
+  try {
+    const nextTitle = await generateShortTitle(contextText, imageAbsPaths);
+    if (nextTitle) {
+      // Re-read before writing so live checkbox updates from an active build aren't lost.
+      const latestRaw = await readFile(planFile, "utf8");
+      await writeFile(planFile, updatePlanTitle(latestRaw, nextTitle), "utf8");
+      await appendLog(planFile, { at: Date.now(), kind: "status", text: `Titled: ${nextTitle}` });
+    }
+    return nextTitle;
+  } finally {
+    if (ownedStatus && runs.get(planFile)?.detail === "Picking a title…") {
+      runs.delete(planFile);
+      emit();
+    }
   }
 }
 
@@ -300,20 +359,15 @@ function buildPlannerPrompt(
   projectPath: string,
   imageAbsPaths: string[],
   isNoProject: boolean,
-  shortTitle?: string | null,
 ): string {
   const imagesSection =
     imageAbsPaths.length > 0
-      ? `\nAttached screenshots (inspect every one with the Read tool before writing the plan):\n${imageAbsPaths.map((p) => `- ${p}`).join("\n")}\n`
+      ? `\nAttached screenshots (inspect every one with the Read tool before writing the title and plan):\n${imageAbsPaths.map((p) => `- ${p}`).join("\n")}\n`
       : "";
 
   const repoGuidance = isNoProject
     ? `This task is not tied to a specific repository (working directory is ${projectPath}). Inspect relevant files only if needed.`
     : `You are running inside the repository at ${projectPath}. Use Read, Glob, and Grep to inspect the actual codebase first so your plan names real files, symbols, and patterns. Do NOT modify any file.`;
-
-  const titleRule = shortTitle
-    ? `- Line 1 MUST be \`# ${shortTitle}\` (keep this exact short title).`
-    : `- Line 1 MUST be a short, crisp \`# Title\` of 3 to 4 words written in the same language as the user's request.`;
 
   return `You are writing an implementation plan for mdless from a user's initial request.
 
@@ -323,7 +377,7 @@ User request:
 ${userPrompt}
 ${imagesSection}
 Output ONLY the Markdown plan body (no YAML front matter, no surrounding code fences, no preamble or commentary):
-${titleRule}
+- Line 1 MUST be \`# <Title>\` written AFTER reading both the user request and every attached screenshot: EXACTLY 5 or 6 words starting with an action verb in the same language as the user's request (plain text, no bold, no quotes, no trailing period).
 - Follow with a concise 2–3 sentence summary of the goal and affected files.
 - Organize the work into 1–3 \`## Phase N · <Short Name>\` headings, each with concrete, actionable \`- [ ] ...\` steps referencing real files/components where applicable.
 - Keep it crisp, scannable, and directly executable by an engineer or coding agent.`;
@@ -339,24 +393,13 @@ export async function runPlanner(params: {
   if (runs.get(planFile)?.status === "running") return;
   const control = startControl(planFile);
   const startedAt = Date.now();
-  await appendLog(planFile, { at: startedAt, kind: "status", text: "Picking a short title…" });
+  // Mark running synchronously before any await so concurrent sync reconciliation
+  // sees the active planner run immediately.
   runs.set(planFile, { kind: "plan", status: "running", detail: "Picking a title…", startedAt });
   emit();
+  await appendLog(planFile, { at: startedAt, kind: "status", text: "Picking a short title…" });
 
   try {
-    // Step 1: fast Haiku call to generate a crisp 3–5 word title right away.
-    const shortTitle = await generateShortTitle(prompt);
-    checkStopped(control);
-    if (shortTitle) {
-      const currentRaw = await readFile(planFile, "utf8");
-      await writeFile(planFile, updatePlanTitle(currentRaw, shortTitle), "utf8");
-      await appendLog(planFile, { at: Date.now(), kind: "status", text: `Titled: ${shortTitle}` });
-    }
-
-    // Step 2: full read-only codebase inspection + implementation plan.
-    runs.set(planFile, { kind: "plan", status: "running", detail: "Exploring the project…", startedAt });
-    emit();
-
     const existingRaw = await readFile(planFile, "utf8");
     const imageAbsPaths = extractPlanImages(existingRaw)
       .map((img) => img.path)
@@ -364,7 +407,20 @@ export async function runPlanner(params: {
       .map((p) => resolvePlanImagePath(planFile, p))
       .filter((p): p is string => p !== null);
 
-    const fullPrompt = buildPlannerPrompt(prompt, projectPath, imageAbsPaths, isNoProject, shortTitle);
+    // Step 1: fast Haiku call reading both the text and any attached images for a 5–6 word title.
+    const shortTitle = await generateShortTitle(prompt, imageAbsPaths);
+    checkStopped(control);
+    if (shortTitle) {
+      const currentRaw = await readFile(planFile, "utf8");
+      await writeFile(planFile, updatePlanTitle(currentRaw, shortTitle), "utf8");
+      await appendLog(planFile, { at: Date.now(), kind: "status", text: `Titled: ${shortTitle}` });
+    }
+
+    // Step 2: full read-only codebase + image inspection and implementation plan.
+    runs.set(planFile, { kind: "plan", status: "running", detail: "Exploring the project…", startedAt });
+    emit();
+
+    const fullPrompt = buildPlannerPrompt(prompt, projectPath, imageAbsPaths, isNoProject);
 
     const { text } = await runClaudeStream({
       cwd: projectPath,
@@ -650,6 +706,189 @@ export async function runBuilder(params: {
     const message = err instanceof Error ? err.message : String(err);
     await appendLog(planFile, { at: Date.now(), kind: "error", text: message });
     runs.set(planFile, { kind: "build", status: "error", detail: message.slice(0, 160), startedAt });
+    emit();
+  } finally {
+    endControl(planFile, control);
+  }
+}
+
+async function readPrMergeState(url: string): Promise<{ merged: boolean; headRefOid: string | null }> {
+  try {
+    const { stdout } = await execFileAsync("gh", ["pr", "view", url, "--json", "state,headRefOid"], {
+      env: buildEnv(),
+      timeout: 15_000,
+    });
+    const parsed = JSON.parse(stdout) as { state?: string; headRefOid?: string };
+    return {
+      merged: (parsed.state ?? "").toUpperCase() === "MERGED",
+      headRefOid: typeof parsed.headRefOid === "string" && parsed.headRefOid.trim() ? parsed.headRefOid.trim() : null,
+    };
+  } catch {
+    return { merged: false, headRefOid: null };
+  }
+}
+
+async function detectAuthoritativeDefaultBranch(projectPath: string, prUrl: string): Promise<string | null> {
+  // Query the PR's repository first so fork checkouts don't pick the fork's default branch.
+  const repoMatch = prUrl.match(/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/pull\/\d+/);
+  if (repoMatch) {
+    try {
+      const { stdout } = await execFileAsync(
+        "gh",
+        ["repo", "view", repoMatch[1], "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"],
+        { env: buildEnv(), timeout: 15_000 },
+      );
+      const name = stdout.trim();
+      if (name) return name;
+    } catch {}
+  }
+  try {
+    const { stdout } = await execFileAsync("gh", ["repo", "view", "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"], {
+      cwd: projectPath,
+      env: buildEnv(),
+      timeout: 15_000,
+    });
+    const name = stdout.trim();
+    if (name) return name;
+  } catch {
+    // Fall back to git remote HEAD resolution.
+  }
+  return resolveDefaultBranch(projectPath, buildEnv());
+}
+
+export async function runMerger(params: {
+  planFile: string;
+  projectPath: string;
+  prUrl: string;
+  worktreePath: string | null;
+  mergedBranch?: string | null;
+}): Promise<void> {
+  const { planFile, projectPath, prUrl, worktreePath, mergedBranch = null } = params;
+  if (runs.get(planFile)?.status === "running") return;
+  const control = startControl(planFile);
+  const startedAt = Date.now();
+  await appendLog(planFile, { at: startedAt, kind: "status", text: "Getting ready to merge…" });
+  runs.set(planFile, { kind: "merge", status: "running", detail: "Getting ready to merge…", startedAt });
+  emit();
+
+  try {
+    let cwd = projectPath;
+    if (worktreePath) {
+      try {
+        await access(worktreePath);
+        cwd = worktreePath;
+      } catch {
+        cwd = projectPath;
+      }
+    }
+
+    const defaultBranch = await detectAuthoritativeDefaultBranch(projectPath, prUrl);
+    checkStopped(control);
+
+    const initialRaw = await readFile(planFile, "utf8");
+    await writeFile(planFile, updatePlanFrontMatter(initialRaw, { status: "shipping" }), "utf8");
+
+    // If the PR is already merged (e.g. resuming post-merge cleanup after a restart),
+    // skip launching the merge agent and go straight to syncing and marking Done.
+    let prState = await readPrMergeState(prUrl);
+    checkStopped(control);
+
+    if (!prState.merged) {
+      const targetGuidance = defaultBranch
+        ? `If the PR targets a stale/deleted base branch instead of the repository's default branch (\`${defaultBranch}\`), retarget it with \`gh pr edit ${prUrl} --base ${defaultBranch}\` and rebase/resolve any merge conflicts cleanly in ${cwd}.`
+        : `If the PR targets a stale/deleted base branch instead of the repository's default branch, retarget it to the default branch and rebase/resolve any merge conflicts cleanly in ${cwd}.`;
+
+      const prompt = `## You are running autonomously in mdless
+
+The builder approved this task and clicked Merge. Your job is to get Pull Request ${prUrl} cleanly merged into the repository's default branch${defaultBranch ? ` (\`${defaultBranch}\`)` : ""}.
+
+- Never stop to ask questions or wait for confirmation.
+- Inspect the PR state, base branch, conflicts, and CI checks using \`gh pr view ${prUrl}\` and \`gh pr checks ${prUrl}\`.
+- ${targetGuidance}
+- If any CI checks fail or conflicts exist, fix them, verify checks locally, commit, and push.
+- Wait for required checks if they are still running, then merge with \`gh pr merge ${prUrl} --squash --delete-branch\` (fall back to \`--merge\` if squash merge is disabled).
+- Verify the PR state is \`MERGED\` before finishing.`;
+
+      await runClaudeStream({
+        cwd,
+        args: ["-p", prompt, "--dangerously-skip-permissions", "--verbose", "--output-format", "stream-json"],
+        planFile,
+        kind: "merge",
+        startedAt,
+        writingDetail: "Shipping it…",
+        control,
+      });
+      checkStopped(control);
+
+      prState = await readPrMergeState(prUrl);
+      if (!prState.merged) {
+        throw new Error("The agent finished, but the pull request is not merged yet.");
+      }
+    }
+
+    runs.set(planFile, { kind: "merge", status: "running", detail: "Updating your project…", startedAt });
+    emit();
+    const sync = await syncLocalDefaultBranch(projectPath, {
+      worktreePath,
+      mergedBranch,
+      mergedHeadSha: prState.headRefOid,
+      defaultBranch,
+      env: buildEnv(),
+    });
+    checkStopped(control);
+    const branchLabel = sync.branch ?? defaultBranch ?? "default branch";
+    const syncMsg =
+      sync.outcome === "updated" || sync.outcome === "rebased"
+        ? `Local ${branchLabel} is up to date`
+        : sync.outcome === "dirty"
+          ? `Merged (skipped local ${branchLabel} sync because of uncommitted edits)`
+          : sync.outcome === "conflict"
+            ? `Merged (local ${branchLabel} has diverging commits; sync manually)`
+            : sync.outcome === "unknown-branch"
+              ? "Merged (could not determine default branch; skipped local sync)"
+              : null;
+    if (syncMsg) {
+      await appendLog(planFile, { at: Date.now(), kind: "status", text: syncMsg });
+    }
+    if (sync.worktreeSkipReason) {
+      const reasonText =
+        sync.worktreeSkipReason === "dirty"
+          ? "uncommitted edits"
+          : sync.worktreeSkipReason === "unpushed"
+            ? "unpushed local commits"
+            : "branch mismatch";
+      await appendLog(planFile, {
+        at: Date.now(),
+        kind: "status",
+        text: `Kept task worktree (${reasonText})`,
+      });
+    }
+
+    const latestRaw = await readFile(planFile, "utf8");
+    await writeFile(
+      planFile,
+      updatePlanFrontMatter(latestRaw, {
+        status: "done",
+        ...(sync.worktreeRemoved ? { worktree: null } : {}),
+      }),
+      "utf8",
+    );
+    await appendLog(planFile, { at: Date.now(), kind: "status", text: "Merged and done!" });
+    runs.delete(planFile);
+    emit();
+  } catch (err) {
+    if (control.stopped) return;
+    // If the PR is still open, restore Review so the task is never stuck in Shipping.
+    const stillOpen = !(await readPrMergeState(prUrl).then((s) => s.merged).catch(() => false));
+    if (stillOpen) {
+      try {
+        const latestRaw = await readFile(planFile, "utf8");
+        await writeFile(planFile, updatePlanFrontMatter(latestRaw, { status: "review" }), "utf8");
+      } catch {}
+    }
+    const message = err instanceof Error ? err.message : String(err);
+    await appendLog(planFile, { at: Date.now(), kind: "error", text: message });
+    runs.set(planFile, { kind: "merge", status: "error", detail: message.slice(0, 160), startedAt });
     emit();
   } finally {
     endControl(planFile, control);

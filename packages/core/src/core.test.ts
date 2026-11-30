@@ -1,8 +1,10 @@
+import { execFile } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { readAsset, saveAsset } from "./assets.ts";
 import { claudeCommand } from "./claude.ts";
 import { findGitRepos } from "./discover.ts";
@@ -14,7 +16,7 @@ import {
   publishEvidence,
   renderHtmlToPng,
 } from "./evidence.ts";
-import { githubSlug } from "./git.ts";
+import { githubSlug, syncLocalDefaultBranch } from "./git.ts";
 import {
   createPlan,
   deletePlan,
@@ -29,8 +31,9 @@ import {
   updatePlanStatus,
   updatePlanTitle,
 } from "./plans.ts";
-import { addProject, listProjects, removeProject } from "./projects.ts";
+import { addProject, dismissProjectSource, listProjects, removeProject, resolveProjectSources, updateProjectSources } from "./projects.ts";
 import { readSettings, settingsFile, writeSettings } from "./settings.ts";
+import { buildSourcesSyncPrompt, parseClaudeSyncOutput, syncProjectSources } from "./sources.ts";
 
 let dir: string;
 let home: string;
@@ -239,6 +242,7 @@ describe("plans", () => {
     expect(parsePlan(updatePlanTitle(raw, "Theme switcher UI")).title).toBe("Theme switcher UI");
     expect(sanitizePlanTitle("- Permitir scroll na view do plano")).toBe("Permitir scroll na view do plano");
     expect(sanitizePlanTitle("**Título:** `Adicionar modo escuro.`")).toBe("Adicionar modo escuro");
+    expect(sanitizePlanTitle("**Mostrar evidência no PR.** Testes passando")).toBe("Mostrar evidência no PR. Testes passando");
     expect(sanitizePlanTitle("Aqui está o título:\n1. Corrigir scroll do plano")).toBe("Corrigir scroll do plano");
     // Word-boundary truncation: never chops mid-word.
     expect(sanitizePlanTitle("Um título muito longo que passa bastante do limite definido para testar o corte", 40)).toBe(
@@ -401,5 +405,427 @@ describe("claudeCommand", () => {
 
   test("uses MDLESS_CLAUDE when set", () => {
     expect(claudeCommand({ MDLESS_CLAUDE: "/tmp/fake-claude" })).toBe("/tmp/fake-claude");
+  });
+});
+
+const execFileAsync = promisify(execFile);
+
+async function gitCmd(cwd: string, args: string[]): Promise<string> {
+  const { stdout } = await execFileAsync("git", args, {
+    cwd,
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: "Test",
+      GIT_AUTHOR_EMAIL: "test@example.com",
+      GIT_COMMITTER_NAME: "Test",
+      GIT_COMMITTER_EMAIL: "test@example.com",
+    },
+  });
+  return stdout.trim();
+}
+
+describe("syncLocalDefaultBranch", () => {
+  async function setupRemoteAndClone() {
+    const bare = join(dir, "origin.git");
+    const repo = join(dir, "local");
+    const other = join(dir, "other");
+    await mkdir(bare, { recursive: true });
+    await gitCmd(bare, ["init", "--bare", "--initial-branch=main"]);
+    await gitCmd(dir, ["clone", bare, repo]);
+    await gitCmd(repo, ["config", "user.name", "Test"]);
+    await gitCmd(repo, ["config", "user.email", "test@example.com"]);
+    await writeFile(join(repo, "README.md"), "hello\n");
+    await gitCmd(repo, ["add", "README.md"]);
+    await gitCmd(repo, ["commit", "-m", "initial"]);
+    await gitCmd(repo, ["push", "-u", "origin", "main"]);
+    await gitCmd(bare, ["symbolic-ref", "HEAD", "refs/heads/main"]);
+    await gitCmd(repo, ["remote", "set-head", "origin", "main"]);
+    await gitCmd(dir, ["clone", bare, other]);
+    await gitCmd(other, ["config", "user.name", "Test"]);
+    await gitCmd(other, ["config", "user.email", "test@example.com"]);
+    return { bare, repo, other };
+  }
+
+  test("fast-forwards local main and removes the merged worktree", async () => {
+    const { repo, other } = await setupRemoteAndClone();
+    const wt = join(dir, "wt-feature");
+    await gitCmd(repo, ["worktree", "add", "-b", "mdless/feature", wt, "origin/main"]);
+
+    // Simulate a PR merged into origin/main from another checkout.
+    await writeFile(join(other, "merged.txt"), "from pr\n");
+    await gitCmd(other, ["add", "merged.txt"]);
+    await gitCmd(other, ["commit", "-m", "feat: merged PR"]);
+    await gitCmd(other, ["push", "origin", "main"]);
+
+    const res = await syncLocalDefaultBranch(repo, { worktreePath: wt, mergedBranch: "mdless/feature" });
+    expect(res).toEqual({ branch: "main", outcome: "updated", worktreeRemoved: true });
+    expect(await readFile(join(repo, "merged.txt"), "utf8")).toBe("from pr\n");
+    await expect(access(wt)).rejects.toThrow();
+    const branches = await gitCmd(repo, ["branch"]);
+    expect(branches).not.toContain("mdless/feature");
+  });
+
+  test("preserves task worktree when dirty, unpushed, or on a different branch", async () => {
+    const { repo, other } = await setupRemoteAndClone();
+    const wt = join(dir, "wt-dirty");
+    await gitCmd(repo, ["worktree", "add", "-b", "mdless/dirty-task", wt, "origin/main"]);
+    await gitCmd(wt, ["push", "-u", "origin", "mdless/dirty-task"]);
+
+    // Advance origin/main remotely.
+    await writeFile(join(other, "remote.txt"), "ok\n");
+    await gitCmd(other, ["add", "remote.txt"]);
+    await gitCmd(other, ["commit", "-m", "remote"]);
+    await gitCmd(other, ["push", "origin", "main"]);
+
+    // 1) Branch mismatch: worktree is preserved.
+    const mismatch = await syncLocalDefaultBranch(repo, { worktreePath: wt, mergedBranch: "mdless/other-branch" });
+    expect(mismatch.worktreeRemoved).toBe(false);
+    expect(mismatch.worktreeSkipReason).toBe("branch-mismatch");
+    await access(wt);
+
+    // 2) Dirty worktree: uncommitted edit is preserved.
+    await writeFile(join(wt, "wip.txt"), "uncommitted\n");
+    const dirty = await syncLocalDefaultBranch(repo, { worktreePath: wt, mergedBranch: "mdless/dirty-task" });
+    expect(dirty.worktreeRemoved).toBe(false);
+    expect(dirty.worktreeSkipReason).toBe("dirty");
+    expect(await readFile(join(wt, "wip.txt"), "utf8")).toBe("uncommitted\n");
+
+    // 3) Unpushed commit even AFTER remote branch was deleted by PR merge: preserved when HEAD !== mergedHeadSha.
+    const mergedSha = await gitCmd(wt, ["rev-parse", "HEAD"]);
+    await gitCmd(wt, ["push", "origin", "--delete", "mdless/dirty-task"]);
+    await gitCmd(wt, ["add", "wip.txt"]);
+    await gitCmd(wt, ["commit", "-m", "local unpushed work"]);
+    const unpushed = await syncLocalDefaultBranch(repo, {
+      worktreePath: wt,
+      mergedBranch: "mdless/dirty-task",
+      mergedHeadSha: mergedSha,
+    });
+    expect(unpushed.worktreeRemoved).toBe(false);
+    expect(unpushed.worktreeSkipReason).toBe("unpushed");
+    await access(wt);
+
+    // 4) Once mergedHeadSha matches the local tip, cleanup removes the worktree and branch cleanly.
+    const latestSha = await gitCmd(wt, ["rev-parse", "HEAD"]);
+    const cleaned = await syncLocalDefaultBranch(repo, {
+      worktreePath: wt,
+      mergedBranch: "mdless/dirty-task",
+      mergedHeadSha: latestSha,
+    });
+    expect(cleaned.worktreeRemoved).toBe(true);
+    await expect(access(wt)).rejects.toThrow();
+  });
+
+  test("rebases cleanly when local main has unpushed commits", async () => {
+    const { repo, other } = await setupRemoteAndClone();
+    await writeFile(join(repo, "local-only.txt"), "local\n");
+    await gitCmd(repo, ["add", "local-only.txt"]);
+    await gitCmd(repo, ["commit", "-m", "local commit"]);
+
+    await writeFile(join(other, "remote-only.txt"), "remote\n");
+    await gitCmd(other, ["add", "remote-only.txt"]);
+    await gitCmd(other, ["commit", "-m", "remote merge"]);
+    await gitCmd(other, ["push", "origin", "main"]);
+
+    const res = await syncLocalDefaultBranch(repo);
+    expect(res.outcome).toBe("rebased");
+    expect(await readFile(join(repo, "local-only.txt"), "utf8")).toBe("local\n");
+    expect(await readFile(join(repo, "remote-only.txt"), "utf8")).toBe("remote\n");
+  });
+
+  test("aborts cleanly on conflict and skips dirty working trees", async () => {
+    const { repo, other } = await setupRemoteAndClone();
+
+    // Dirty working tree should not be touched.
+    await writeFile(join(repo, "README.md"), "uncommitted\n");
+    const dirtyRes = await syncLocalDefaultBranch(repo);
+    expect(dirtyRes.outcome).toBe("dirty");
+    expect(await readFile(join(repo, "README.md"), "utf8")).toBe("uncommitted\n");
+
+    // Commit conflicting change on both sides.
+    await gitCmd(repo, ["add", "README.md"]);
+    await gitCmd(repo, ["commit", "-m", "local conflict"]);
+    await writeFile(join(other, "README.md"), "remote conflict\n");
+    await gitCmd(other, ["add", "README.md"]);
+    await gitCmd(other, ["commit", "-m", "remote conflict"]);
+    await gitCmd(other, ["push", "origin", "main"]);
+
+    const conflictRes = await syncLocalDefaultBranch(repo);
+    expect(conflictRes.outcome).toBe("conflict");
+    // Repo must not be left mid-rebase.
+    expect(await gitCmd(repo, ["status", "--porcelain"])).toBe("");
+    expect(await readFile(join(repo, "README.md"), "utf8")).toBe("uncommitted\n");
+  });
+
+  test("updates local main ref when checked out on another branch", async () => {
+    const { repo, other } = await setupRemoteAndClone();
+    await gitCmd(repo, ["checkout", "-b", "feature/wip"]);
+
+    await writeFile(join(other, "remote.txt"), "remote\n");
+    await gitCmd(other, ["add", "remote.txt"]);
+    await gitCmd(other, ["commit", "-m", "remote update"]);
+    await gitCmd(other, ["push", "origin", "main"]);
+    const remoteSha = await gitCmd(other, ["rev-parse", "HEAD"]);
+
+    const res = await syncLocalDefaultBranch(repo);
+    expect(res.outcome).toBe("updated");
+    expect(await gitCmd(repo, ["symbolic-ref", "--short", "HEAD"])).toBe("feature/wip");
+    expect(await gitCmd(repo, ["rev-parse", "main"])).toBe(remoteSha);
+  });
+});
+
+describe("sources", () => {
+  test("resolves default sources (github on for GitHub repos) and builds Claude sync prompt", async () => {
+    const repo = join(dir, "code", "shop");
+    await makeRepo(repo, "git@github.com:acme/shop.git");
+    const project = await addProject(repo, home);
+    expect(resolveProjectSources(project)).toEqual(["github"]);
+
+    const updated = await updateProjectSources(project.slug, ["github", "sentry", "linear"], home);
+    expect(resolveProjectSources(updated)).toEqual(["github", "sentry", "linear"]);
+
+    const prompt = buildSourcesSyncPrompt(updated, ["github", "sentry"], ["github:acme/shop#1"]);
+    expect(prompt).toContain("acme/shop");
+    expect(prompt).toContain("**github**");
+    expect(prompt).toContain("**sentry**");
+    expect(prompt).not.toContain("**linear**");
+    expect(prompt).toContain("github:acme/shop#1");
+  });
+
+  test("parses structured_output and JSON-in-result envelopes from Claude CLI", () => {
+    const fromStructured = parseClaudeSyncOutput(
+      JSON.stringify({
+        type: "result",
+        structured_output: {
+          items: [
+            {
+              source: "sentry",
+              sourceId: "sentry:99901",
+              sourceUrl: "https://acme.sentry.io/issues/99901/",
+              title: "Fix null crash on checkout",
+              body: "TypeError in checkout flow.",
+            },
+          ],
+          errors: [],
+        },
+      }),
+    );
+    expect(fromStructured.items.length).toBe(1);
+    expect(fromStructured.items[0].sourceId).toBe("sentry:99901");
+
+    const fromResult = parseClaudeSyncOutput(
+      JSON.stringify({
+        type: "result",
+        result: '```json\n{"items":[],"errors":[{"source":"linear","message":"No Linear MCP connected"}]}\n```',
+      }),
+    );
+    expect(fromResult.items).toEqual([]);
+    expect(fromResult.errors).toEqual([{ source: "linear", message: "No Linear MCP connected" }]);
+  });
+
+  test("imports items returned by Claude sync into Backlog, deduplicates, and skips dismissed items", async () => {
+    const repo = join(dir, "code", "shop");
+    await makeRepo(repo, "git@github.com:acme/shop.git");
+    let project = await addProject(repo, home);
+    project = await updateProjectSources(project.slug, ["github", "sentry"], home);
+
+    const mockItems = [
+      {
+        source: "github" as const,
+        sourceId: "github:acme/shop#42",
+        sourceUrl: "https://github.com/acme/shop/issues/42",
+        title: "Fix checkout button alignment",
+        body: "Imported from GitHub issue [#42](https://github.com/acme/shop/issues/42).\n\nButton shifts on mobile.",
+      },
+      {
+        source: "sentry" as const,
+        sourceId: "sentry:99901",
+        sourceUrl: "https://acme.sentry.io/issues/99901/",
+        title: "Fix TypeError on checkout page",
+        body: "Imported from [Sentry](https://acme.sentry.io/issues/99901/).",
+      },
+    ];
+
+    let capturedSeen: string[] = [];
+    const first = await syncProjectSources(project, {
+      home,
+      runSync: async (_proj, _sources, seenIds) => {
+        capturedSeen = seenIds;
+        return { items: mockItems, staleSourceIds: [], errors: [] };
+      },
+    });
+    expect(capturedSeen).toEqual([]);
+    expect(first.errors).toEqual([]);
+    expect(first.imported.length).toBe(2);
+    expect(first.removed.length).toBe(0);
+    expect(first.skipped).toBe(0);
+
+    const plans = await listPlans(home);
+    expect(plans.length).toBe(2);
+    const ghPlan = plans.find((p) => p.source === "github");
+    const sentryPlan = plans.find((p) => p.source === "sentry");
+    expect(ghPlan).toMatchObject({
+      status: "backlog",
+      source: "github",
+      sourceId: "github:acme/shop#42",
+      sourceUrl: "https://github.com/acme/shop/issues/42",
+    });
+
+    // Planning an imported task preserves sourceId & sourceUrl so it's never re-imported.
+    const plannedRaw = mergeGeneratedPlan(await readFile(ghPlan!.file, "utf8"), "# Fix checkout button on mobile\n\n## Phase 1\n- [ ] Adjust padding");
+    await writeFile(ghPlan!.file, plannedRaw);
+    expect(parsePlan(plannedRaw)).toMatchObject({
+      status: "plan",
+      source: "github",
+      sourceId: "github:acme/shop#42",
+      sourceUrl: "https://github.com/acme/shop/issues/42",
+    });
+
+    // Second sync passes existing sourceIds to Claude AND deduplicates defensively.
+    const second = await syncProjectSources(project, {
+      home,
+      runSync: async (_proj, _sources, seenIds) => {
+        capturedSeen = seenIds;
+        return { items: mockItems, staleSourceIds: [], errors: [] };
+      },
+    });
+    expect(capturedSeen.sort()).toEqual(["github:acme/shop#42", "sentry:99901"]);
+    expect(second.imported.length).toBe(0);
+    expect(second.skipped).toBe(2);
+
+    // Deleting an imported item + dismissing its sourceId prevents re-import.
+    await deletePlan(sentryPlan!.file, home);
+    await dismissProjectSource(project.slug, sentryPlan!.sourceId!, home);
+    const refreshed = (await listProjects(home)).find((p) => p.slug === project.slug)!;
+    const third = await syncProjectSources(refreshed, {
+      home,
+      runSync: async () => ({ items: mockItems, staleSourceIds: [], errors: [] }),
+    });
+    expect(third.imported.length).toBe(0);
+    expect(third.skipped).toBe(2);
+  });
+
+  test("removes stale Backlog tickets safely while protecting planned tasks and failed sources", async () => {
+    const repo = join(dir, "code", "shop-reconcile");
+    await makeRepo(repo, "git@github.com:acme/shop.git");
+    let project = await addProject(repo, home);
+    project = await updateProjectSources(project.slug, ["github", "sentry"], home);
+
+    await syncProjectSources(project, {
+      home,
+      runSync: async () => ({
+        items: [
+          {
+            source: "github",
+            sourceId: "github:acme/shop#10",
+            title: "Close stale backlog issue",
+            body: "Still in backlog",
+          },
+          {
+            source: "github",
+            sourceId: "github:acme/shop#11",
+            title: "Protect already planned issue",
+            body: "Will move to plan",
+          },
+          {
+            source: "sentry",
+            sourceId: "sentry:555",
+            title: "Protect when sentry errors",
+            body: "Sentry item",
+          },
+        ],
+        staleSourceIds: [],
+        errors: [],
+      }),
+    });
+
+    const plans = await listPlans(home);
+    const planned = plans.find((p) => p.sourceId === "github:acme/shop#11")!;
+    await writeFile(planned.file, updatePlanStatus(await readFile(planned.file, "utf8"), "plan"));
+
+    // Next sync reports all 3 as stale, but sentry had an error and #11 is already in Plan.
+    const reconciled = await syncProjectSources(project, {
+      home,
+      runSync: async (_proj, _sources, _seen, backlogIds) => {
+        expect(backlogIds.sort()).toEqual(["github:acme/shop#10", "sentry:555"]);
+        return {
+          items: [],
+          staleSourceIds: ["github:acme/shop#10", "github:acme/shop#11", "sentry:555"],
+          errors: [{ source: "sentry", message: "Sentry unreachable" }],
+        };
+      },
+    });
+
+    expect(reconciled.removed.length).toBe(1);
+    const remainingIds = (await listPlans(home)).map((p) => p.sourceId).sort();
+    expect(remainingIds).toEqual(["github:acme/shop#11", "sentry:555"]);
+  });
+
+  test("revalidates Backlog status before deleting a stale item moved during sync", async () => {
+    const repo = join(dir, "code", "shop-race");
+    await makeRepo(repo, "git@github.com:acme/shop.git");
+    let project = await addProject(repo, home);
+    project = await updateProjectSources(project.slug, ["github"], home);
+
+    await syncProjectSources(project, {
+      home,
+      runSync: async () => ({
+        items: [
+          {
+            source: "github",
+            sourceId: "github:acme/shop#77",
+            title: "Move me during sync",
+            body: "Initially backlog",
+          },
+          {
+            source: "github",
+            sourceId: "github:acme/shop#78",
+            title: "Actively planning during sync",
+            body: "Protected by canRemove",
+          },
+        ],
+        staleSourceIds: [],
+        errors: [],
+      }),
+    });
+
+    const plans = await listPlans(home);
+    const moved = plans.find((p) => p.sourceId === "github:acme/shop#77")!;
+    const active = plans.find((p) => p.sourceId === "github:acme/shop#78")!;
+
+    const res = await syncProjectSources(project, {
+      home,
+      canRemove: (file) => file !== active.file,
+      runSync: async () => {
+        // Simulate user clicking Plan while Claude was fetching remote issues.
+        await writeFile(moved.file, updatePlanStatus(await readFile(moved.file, "utf8"), "plan"));
+        return {
+          items: [],
+          staleSourceIds: ["github:acme/shop#77", "github:acme/shop#78"],
+          errors: [],
+        };
+      },
+    });
+
+    expect(res.removed).toEqual([]);
+    const afterIds = (await listPlans(home)).map((p) => p.sourceId).sort();
+    expect(afterIds).toEqual(["github:acme/shop#77", "github:acme/shop#78"]);
+  });
+
+  test("skips Claude completely when all sources are toggled off", async () => {
+    const repo = join(dir, "code", "quiet");
+    await makeRepo(repo, "git@github.com:acme/quiet.git");
+    const project = await addProject(repo, home);
+    const updated = await updateProjectSources(project.slug, [], home);
+
+    let called = false;
+    const res = await syncProjectSources(updated, {
+      home,
+      runSync: async () => {
+        called = true;
+        return { items: [], staleSourceIds: [], errors: [] };
+      },
+    });
+    expect(called).toBe(false);
+    expect(res).toEqual({ imported: [], removed: [], skipped: 0, errors: [] });
   });
 });

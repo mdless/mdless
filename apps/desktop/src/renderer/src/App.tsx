@@ -6,16 +6,39 @@ import { PlansPage } from "./PlansPage";
 import { PlanView } from "./PlanView";
 import { PrView } from "./PrView";
 import { Sidebar } from "./Sidebar";
+import { SourcesDialog } from "./SourcesDialog";
 
 export function App() {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [planning, setPlanning] = useState<Record<string, PlanningStatus>>({});
+  const [renaming, setRenaming] = useState<Set<string>>(() => new Set());
   const [selected, setSelected] = useState<string | null>(null);
   const [openPlanFile, setOpenPlanFile] = useState<string | null>(null);
   const [openPrUrl, setOpenPrUrl] = useState<string | null>(null);
+  const [sourcesProjectSlug, setSourcesProjectSlug] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [theme, setTheme] = useState<Theme>("light");
+
+  const regenerateTitle = useCallback(async (file: string) => {
+    if (typeof window.mdless.regenerateTitle !== "function") return;
+    setRenaming((prev) => {
+      if (prev.has(file)) return prev;
+      const next = new Set(prev);
+      next.add(file);
+      return next;
+    });
+    try {
+      await window.mdless.regenerateTitle(file);
+    } finally {
+      setRenaming((prev) => {
+        if (!prev.has(file)) return prev;
+        const next = new Set(prev);
+        next.delete(file);
+        return next;
+      });
+    }
+  }, []);
 
   const reload = useCallback(async () => {
     const [nextProjects, nextPlans, nextPlanning] = await Promise.all([
@@ -79,6 +102,8 @@ export function App() {
       ? NO_PROJECT
       : (projects.find((p) => p.slug === openPlan.project) ?? null)
     : null;
+  const openPrPlan = openPrUrl ? (openPlan ?? plans.find((p) => p.pr === openPrUrl) ?? null) : null;
+  const sourcesProject = sourcesProjectSlug ? (projects.find((p) => p.slug === sourcesProjectSlug) ?? null) : null;
   const slugs = projects.map((p) => p.slug);
 
   return (
@@ -93,18 +118,26 @@ export function App() {
           setOpenPrUrl(null);
         }}
         onAdd={() => setAdding(true)}
+        onConfigureSources={(proj) => setSourcesProjectSlug(proj.slug)}
         onRemove={remove}
         theme={theme}
         onThemeChange={changeTheme}
       />
       {openPrUrl ? (
-        <PrView url={openPrUrl} backLabel={openPlan ? openPlan.title : "Tasks"} onBack={() => setOpenPrUrl(null)} />
+        <PrView
+          url={openPrUrl}
+          plan={openPrPlan}
+          planningState={openPrPlan ? (planning[openPrPlan.file] ?? null) : null}
+          backLabel={openPlan ? openPlan.title : "Tasks"}
+          onBack={() => setOpenPrUrl(null)}
+        />
       ) : openPlan ? (
         <PlanView
           plan={openPlan}
           project={openPlanProject}
           slugs={slugs}
           planningState={planning[openPlan.file] ?? null}
+          isRenaming={renaming.has(openPlan.file)}
           onOpenPr={(url) => setOpenPrUrl(url)}
           onBack={() => setOpenPlanFile(null)}
           onDeleted={() => setOpenPlanFile(null)}
@@ -115,8 +148,21 @@ export function App() {
           project={project}
           plans={project ? plans.filter((p) => p.project === project.slug) : plans}
           planning={planning}
+          renaming={renaming}
+          onRegenerateTitle={regenerateTitle}
+          onOpenSources={
+            project && project.slug !== NO_PROJECT_SLUG ? () => setSourcesProjectSlug(project.slug) : undefined
+          }
           onOpenPlan={(plan) => setOpenPlanFile(plan.file)}
           onOpenPr={(url) => setOpenPrUrl(url)}
+        />
+      )}
+      {sourcesProject && (
+        <SourcesDialog
+          project={sourcesProject}
+          slugs={slugs}
+          onClose={() => setSourcesProjectSlug(null)}
+          onSaved={reload}
         />
       )}
     </div>

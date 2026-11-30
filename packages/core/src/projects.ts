@@ -18,6 +18,9 @@ export function noProject(): Project {
   };
 }
 
+export const SOURCE_KINDS = ["github", "sentry", "linear", "jira"] as const;
+export type SourceKind = (typeof SOURCE_KINDS)[number];
+
 // A project is a git repository that the user added to mdless. Its data lives
 // in ~/.mdless/projects/<slug>/: project.json, and the plans in plans/.
 export type Project = {
@@ -27,6 +30,10 @@ export type Project = {
   remote: string | null;
   github: string | null;
   addedAt: string;
+  // Enabled external sources pulled into Backlog via Claude sync.
+  // When omitted, defaults to ["github"] if the project has a GitHub repo.
+  sources?: SourceKind[];
+  dismissedSources?: string[];
 };
 
 export function slugify(text: string): string {
@@ -85,4 +92,50 @@ export async function addProject(repoPath: string, home = mdlessHome()): Promise
 // Removes the project and its plans from mdless. The repository is not touched.
 export async function removeProject(slug: string, home = mdlessHome()): Promise<void> {
   await rm(join(projectsDir(home), slug), { recursive: true, force: true });
+}
+
+async function patchProjectJson(slug: string, updater: (data: Record<string, unknown>) => void, home = mdlessHome()): Promise<Project> {
+  const file = join(projectsDir(home), slug, "project.json");
+  const data = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>;
+  updater(data);
+  await writeFile(file, JSON.stringify(data, null, 2) + "\n");
+  return { ...data, slug } as Project;
+}
+
+export function resolveProjectSources(project: Pick<Project, "github" | "sources">): SourceKind[] {
+  if (Array.isArray(project.sources)) {
+    return project.sources.filter((s): s is SourceKind => (SOURCE_KINDS as readonly string[]).includes(s));
+  }
+  return project.github ? ["github"] : [];
+}
+
+export async function updateProjectSources(slug: string, sources: SourceKind[], home = mdlessHome()): Promise<Project> {
+  const unique = [...new Set(sources.filter((s): s is SourceKind => (SOURCE_KINDS as readonly string[]).includes(s)))];
+  return patchProjectJson(
+    slug,
+    (data) => {
+      data.sources = unique;
+    },
+    home,
+  );
+}
+
+// Records an imported external source ID as dismissed so deleting a task
+// prevents the next sync from re-importing the same issue/error.
+export async function dismissProjectSource(slug: string, sourceId: string, home = mdlessHome()): Promise<void> {
+  if (!sourceId || slug === NO_PROJECT_SLUG) return;
+  try {
+    await patchProjectJson(
+      slug,
+      (data) => {
+        const list = Array.isArray(data.dismissedSources) ? (data.dismissedSources as string[]) : [];
+        if (!list.includes(sourceId)) {
+          data.dismissedSources = [...list, sourceId];
+        }
+      },
+      home,
+    );
+  } catch {
+    // Project may not exist (e.g. deleted).
+  }
 }

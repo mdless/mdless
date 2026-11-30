@@ -1,6 +1,28 @@
-import type { AssetInput, FoundRepo, Plan, PlanImage, Project, StoredAsset, Theme } from "@mdless/core";
+import type {
+  AssetInput,
+  FoundRepo,
+  Plan,
+  PlanImage,
+  Project,
+  SourceKind,
+  SourceSyncError,
+  StoredAsset,
+  SyncSourcesResult,
+  Theme,
+} from "@mdless/core";
 
-export type { AssetInput, FoundRepo, Plan, PlanImage, Project, StoredAsset, Theme };
+export type {
+  AssetInput,
+  FoundRepo,
+  Plan,
+  PlanImage,
+  Project,
+  SourceKind,
+  SourceSyncError,
+  StoredAsset,
+  SyncSourcesResult,
+  Theme,
+};
 
 export type AgentLogEntry = {
   at: number;
@@ -9,7 +31,7 @@ export type AgentLogEntry = {
 };
 
 export type PlanningStatus = {
-  kind: "plan" | "build";
+  kind: "plan" | "build" | "merge";
   status: "running" | "error";
   detail: string;
   startedAt: number;
@@ -32,10 +54,14 @@ export type MdlessApi = {
   listProjects: () => Promise<Project[]>;
   addProjects: (paths: string[]) => Promise<Project[]>;
   removeProject: (slug: string) => Promise<void>;
+  updateProjectSources: (slug: string, sources: SourceKind[]) => Promise<Project>;
+  syncSources: (projectSlug?: string) => Promise<SyncSourcesResult>;
   listPlans: () => Promise<Plan[]>;
   createPlan: (project: string, prompt: string, images?: AssetInput[]) => Promise<string>;
   replan: (file: string) => Promise<void>;
+  regenerateTitle: (file: string) => Promise<string | null>;
   launchBuild: (file: string) => Promise<void>;
+  mergeTask: (file: string) => Promise<void>;
   readAgentLog: (file: string) => Promise<AgentLogEntry[]>;
   readPr: (url: string) => Promise<PrDetails>;
   openExternal: (url: string) => Promise<void>;
