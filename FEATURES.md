@@ -65,6 +65,6 @@ The desktop app is in development and not released yet.
 - The plans page shows the plans of all projects, or of one project, grouped by stage: Backlog, Plan, Build, Review, Shipping and Done.
 - Each plan shows its project, its title, its number of phases, how many tasks are done, where the request came from and when the file last changed.
 - Done is folded by default. Click a stage to fold or unfold it.
-- "New plan" creates a Markdown file in the backlog of a project and opens it in your editor.
+- "New plan" creates a Markdown file in the backlog of a project without leaving mdless. You can paste (or drop) images in the modal; they are saved in `plans/assets/` and linked from the Markdown file.
 - Clicking a plan opens its file in your editor.
 - When a plan file changes, the page updates on its own.

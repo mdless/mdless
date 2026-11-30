@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from "react";
-import type { Plan, Project } from "../../shared/api";
+import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
+import type { Plan, PlanImage, Project } from "../../shared/api";
 import { STATUSES, STATUS_HINTS, STATUS_LABELS, age, projectColor, type Status } from "./format";
 import { ProgressRing, StatusIcon } from "./icons";
 
@@ -123,6 +123,8 @@ function EmptyState({ onCreate }: { onCreate: () => void }) {
   );
 }
 
+type PastedImage = PlanImage & { id: string; previewUrl: string };
+
 function NewPlanDialog({
   projects,
   fixedProject,
@@ -136,18 +138,102 @@ function NewPlanDialog({
 }) {
   const [project, setProject] = useState(fixedProject?.slug ?? projects[0].slug);
   const [title, setTitle] = useState("");
+  const [images, setImages] = useState<PastedImage[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const imagesRef = useRef<PastedImage[]>([]);
+  imagesRef.current = images;
+
+  const addFiles = useCallback(async (files: File[]) => {
+    const imageFiles = files.filter((file) => file.type.startsWith("image/"));
+    if (imageFiles.length === 0) return;
+    const loaded = await Promise.all(
+      imageFiles.map(async (file) => ({
+        id: crypto.randomUUID(),
+        name: file.name || undefined,
+        mimeType: file.type || "image/png",
+        data: new Uint8Array(await file.arrayBuffer()),
+        previewUrl: URL.createObjectURL(file),
+      })),
+    );
+    setImages((prev) => [...prev, ...loaded]);
+  }, []);
+
+  const removeImage = (id: string) => {
+    setImages((prev) => {
+      const target = prev.find((img) => img.id === id);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((img) => img.id !== id);
+    });
+  };
+
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const items = Array.from(event.clipboardData?.items ?? []);
+      const files = items
+        .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+        .map((item) => item.getAsFile())
+        .filter((file): file is File => file !== null);
+      const fallback =
+        files.length > 0 ? files : Array.from(event.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/"));
+      if (fallback.length === 0) return;
+      event.preventDefault();
+      void addFiles(fallback);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("paste", onPaste);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("paste", onPaste);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [addFiles, onClose]);
+
+  useEffect(() => {
+    return () => {
+      for (const img of imagesRef.current) URL.revokeObjectURL(img.previewUrl);
+    };
+  }, []);
+
+  const onDragOver = (event: DragEvent) => {
+    if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+    event.preventDefault();
+    setDragging(true);
+  };
+
+  const onDrop = (event: DragEvent) => {
+    event.preventDefault();
+    setDragging(false);
+    void addFiles(Array.from(event.dataTransfer.files));
+  };
 
   const create = async (event: FormEvent) => {
     event.preventDefault();
-    if (!title.trim()) return;
-    const file = await window.mdless.createPlan(fixedProject?.slug ?? project, title.trim());
-    onClose();
-    await window.mdless.openFile(file);
+    if (!title.trim() || submitting) return;
+    setSubmitting(true);
+    try {
+      const payload: PlanImage[] = images.map(({ name, mimeType, data }) => ({ name, mimeType, data }));
+      await window.mdless.createPlan(fixedProject?.slug ?? project, title.trim(), payload.length > 0 ? payload : undefined);
+      onClose();
+    } finally {
+      setSubmitting(false);
+    }
   };
+
+  const shortcut = window.mdless.platform === "darwin" ? "⌘V" : "Ctrl+V";
 
   return (
     <div className="overlay" onMouseDown={onClose}>
-      <form className="dialog" onMouseDown={(event) => event.stopPropagation()} onSubmit={create}>
+      <form
+        className={`dialog ${dragging ? "is-dragging" : ""}`}
+        onMouseDown={(event) => event.stopPropagation()}
+        onDragOver={onDragOver}
+        onDragLeave={() => setDragging(false)}
+        onDrop={onDrop}
+        onSubmit={create}
+      >
         <div className="dialog-head">
           {fixedProject ? (
             <span className="dialog-project">
@@ -172,12 +258,30 @@ function NewPlanDialog({
           placeholder="What should change?"
           value={title}
           onChange={(event) => setTitle(event.target.value)}
-          onKeyDown={(event) => event.key === "Escape" && onClose()}
         />
+        {images.length > 0 && (
+          <div className="dialog-images">
+            {images.map((img, i) => (
+              <div key={img.id} className="dialog-thumb">
+                <img src={img.previewUrl} alt={img.name ?? `Image ${i + 1}`} />
+                <button
+                  type="button"
+                  className="dialog-thumb-rm"
+                  title="Remove image"
+                  onClick={() => removeImage(img.id)}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="dialog-foot">
-          <span className="ob-hint">Opens the Markdown file in your editor.</span>
-          <button className="btn btn-dark" disabled={!title.trim()}>
-            Create plan
+          <span className="ob-hint">
+            {shortcut} to paste or drop images · Added to Backlog.
+          </span>
+          <button className="btn btn-dark" disabled={!title.trim() || submitting}>
+            {submitting ? "Creating..." : "Create plan"}
           </button>
         </div>
       </form>

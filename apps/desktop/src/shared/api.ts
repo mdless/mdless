@@ -1,6 +1,6 @@
-import type { FoundRepo, Plan, Project } from "@mdless/core";
+import type { FoundRepo, Plan, PlanImage, Project } from "@mdless/core";
 
-export type { FoundRepo, Plan, Project };
+export type { FoundRepo, Plan, PlanImage, Project };
 
 // What the main process offers to the window, through the preload script.
 export type MdlessApi = {
@@ -11,7 +11,7 @@ export type MdlessApi = {
   addProjects: (paths: string[]) => Promise<Project[]>;
   removeProject: (slug: string) => Promise<void>;
   listPlans: () => Promise<Plan[]>;
-  createPlan: (project: string, title: string) => Promise<string>;
+  createPlan: (project: string, title: string, images?: PlanImage[]) => Promise<string>;
   openFile: (file: string) => Promise<void>;
   // Calls back when a file changes in the mdless home. Returns a function that stops it.
   onChange: (callback: () => void) => () => void;

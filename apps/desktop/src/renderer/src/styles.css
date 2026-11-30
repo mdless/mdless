@@ -146,10 +146,32 @@ code { font-family: var(--mono); font-size: 0.92em; background: var(--hover); pa
 /* DIALOG */
 .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.18); display: flex; justify-content: center; align-items: flex-start; padding-top: 14vh; }
 .dialog { width: 560px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 16px 48px rgba(0,0,0,.14); padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+.dialog.is-dragging { border-color: var(--fg); box-shadow: 0 0 0 3px rgba(0,0,0,.08), 0 16px 48px rgba(0,0,0,.16); }
 .dialog-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
 .dialog-project { display: inline-flex; align-items: center; gap: 6px; color: var(--fg); font-weight: 500; }
 .dialog-head select { font: inherit; font-size: 12px; color: var(--fg); border: 1px solid var(--border-strong); border-radius: 6px; padding: 2px 6px; background: var(--panel); }
 .dialog-title { font-size: 16px; font-weight: 500; border: 0; padding: 4px 0; box-shadow: none; }
+.dialog-images { display: flex; flex-wrap: wrap; gap: 8px; }
+.dialog-thumb { position: relative; width: 72px; height: 72px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); background: var(--canvas); }
+.dialog-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.dialog-thumb-rm {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 99px;
+  background: rgba(10,10,10,.78);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.dialog-thumb:hover .dialog-thumb-rm, .dialog-thumb-rm:focus-visible { opacity: 1; }
+.dialog-thumb-rm:hover { background: #000; }
 .dialog-foot { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--border); padding-top: 12px; }
 .confirm-dialog { width: 420px; padding: 18px 20px; gap: 10px; }
 .confirm-dialog h3 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }

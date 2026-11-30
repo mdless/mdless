@@ -1,4 +1,4 @@
-import { addProject, createPlan, findGitRepos, listPlans, listProjects, mdlessHome, removeProject } from "@mdless/core";
+import { addProject, createPlan, findGitRepos, listPlans, listProjects, mdlessHome, removeProject, type PlanImage } from "@mdless/core";
 import { BrowserWindow, app, ipcMain, shell } from "electron";
 import { watch, type FSWatcher } from "node:fs";
 import { mkdir } from "node:fs/promises";
@@ -49,7 +49,9 @@ ipcMain.handle("mdless:addProjects", async (_event, paths: string[]) => {
 });
 ipcMain.handle("mdless:removeProject", (_event, slug: string) => removeProject(slug));
 ipcMain.handle("mdless:listPlans", () => listPlans());
-ipcMain.handle("mdless:createPlan", (_event, project: string, title: string) => createPlan(project, title));
+ipcMain.handle("mdless:createPlan", (_event, project: string, title: string, images?: PlanImage[]) =>
+  createPlan(project, title, { images }),
+);
 ipcMain.handle("mdless:openFile", async (_event, file: string) => {
   const error = await shell.openPath(file);
   if (error) throw new Error(error);

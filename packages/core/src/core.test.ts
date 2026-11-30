@@ -137,6 +137,29 @@ describe("plans", () => {
     expect(plans[0]).toMatchObject({ project: "app", title: "Add a CSV export", status: "backlog", source: "manual" });
   });
 
+  test("saves pasted images in plans/assets and links them from the plan", async () => {
+    const repo = join(dir, "code", "app");
+    await makeRepo(repo);
+    const project = await addProject(repo, home);
+
+    const png = new Uint8Array([137, 80, 78, 71]);
+    const jpg = new Uint8Array([255, 216, 255]);
+    const file = await createPlan(project.slug, "Fix modal layout", {
+      home,
+      images: [
+        { name: "bug.png", mimeType: "image/png", data: png },
+        { mimeType: "image/jpeg", data: jpg },
+      ],
+    });
+
+    const content = await readFile(file, "utf8");
+    expect(content).toContain("![bug](assets/fix-modal-layout-1.png)");
+    expect(content).toContain("![Image 2](assets/fix-modal-layout-2.jpg)");
+    expect(new Uint8Array(await readFile(join(home, "projects", "app", "plans", "assets", "fix-modal-layout-1.png")))).toEqual(png);
+    expect(new Uint8Array(await readFile(join(home, "projects", "app", "plans", "assets", "fix-modal-layout-2.jpg")))).toEqual(jpg);
+    expect((await listPlans(home)).length).toBe(1);
+  });
+
   test("returns nothing when the mdless home does not exist", async () => {
     expect(await listPlans(join(dir, "missing"))).toEqual([]);
   });

@@ -1,4 +1,4 @@
-import { readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { mdlessHome, projectsDir } from "./home.ts";
 import { listProjects, slugify } from "./projects.ts";
@@ -95,17 +95,65 @@ export async function listPlans(home = mdlessHome()): Promise<Plan[]> {
   return perProject.flat().sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
+export type PlanImage = {
+  name?: string;
+  mimeType: string;
+  data: Uint8Array;
+};
+
+export type CreatePlanOptions = {
+  images?: PlanImage[];
+  home?: string;
+};
+
+function imageExtension(mimeType: string): string {
+  switch (mimeType.toLowerCase()) {
+    case "image/jpeg":
+    case "image/jpg":
+      return "jpg";
+    case "image/webp":
+      return "webp";
+    case "image/gif":
+      return "gif";
+    case "image/svg+xml":
+      return "svg";
+    default:
+      return "png";
+  }
+}
+
 // Creates an empty plan in the backlog of the project, and returns its file.
-export async function createPlan(project: string, title: string, home = mdlessHome()): Promise<string> {
+export async function createPlan(project: string, title: string, homeOrOptions?: string | CreatePlanOptions): Promise<string> {
+  const options = typeof homeOrOptions === "string" ? { home: homeOrOptions } : (homeOrOptions ?? {});
+  const home = options.home ?? mdlessHome();
+  const images = options.images ?? [];
   const dir = join(projectsDir(home), project, "plans");
+  await mkdir(dir, { recursive: true });
   const existing = new Set(await readdir(dir).catch(() => [] as string[]));
   let slug = slugify(title);
   for (let i = 2; existing.has(`${slug}.md`); i++) slug = `${slugify(title)}-${i}`;
   const file = join(dir, `${slug}.md`);
   const today = new Date().toISOString().slice(0, 10);
+
+  let imageBlock = "";
+  if (images.length > 0) {
+    const assetsDir = join(dir, "assets");
+    await mkdir(assetsDir, { recursive: true });
+    const lines: string[] = [];
+    for (let i = 0; i < images.length; i++) {
+      const img = images[i];
+      const ext = imageExtension(img.mimeType);
+      const assetName = `${slug}-${i + 1}.${ext}`;
+      await writeFile(join(assetsDir, assetName), img.data);
+      const alt = img.name?.replace(/\.[^.]+$/, "").replace(/[\[\]]/g, "") || `Image ${i + 1}`;
+      lines.push(`![${alt}](assets/${assetName})`);
+    }
+    imageBlock = `\n${lines.join("\n")}\n`;
+  }
+
   await writeFile(
     file,
-    `---\nstatus: backlog\nsource: manual\ncreated: ${today}\n---\n\n# ${title.trim()}\n\n## Phase 1\n\n- [ ] \n`,
+    `---\nstatus: backlog\nsource: manual\ncreated: ${today}\n---\n\n# ${title.trim()}\n${imageBlock}\n## Phase 1\n\n- [ ] \n`,
     { flag: "wx" },
   );
   return file;

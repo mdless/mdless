@@ -9,7 +9,7 @@ const api: MdlessApi = {
   addProjects: (paths) => ipcRenderer.invoke("mdless:addProjects", paths),
   removeProject: (slug) => ipcRenderer.invoke("mdless:removeProject", slug),
   listPlans: () => ipcRenderer.invoke("mdless:listPlans"),
-  createPlan: (project, title) => ipcRenderer.invoke("mdless:createPlan", project, title),
+  createPlan: (project, title, images) => ipcRenderer.invoke("mdless:createPlan", project, title, images),
   openFile: (file) => ipcRenderer.invoke("mdless:openFile", file),
   onChange: (callback) => {
     const listener = () => callback();
