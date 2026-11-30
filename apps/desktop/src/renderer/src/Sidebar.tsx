@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { Plan, Project } from "../../shared/api";
 import { projectColor } from "./format";
 import logo from "./assets/logo.png";
@@ -9,11 +10,66 @@ type Props = {
   selected: string | null;
   onSelect: (slug: string | null) => void;
   onAdd: () => void;
+  onRemove: (slug: string) => Promise<void>;
 };
 
-export function Sidebar({ projects, plans, selected, onSelect, onAdd }: Props) {
+type MenuState = { project: Project; x: number; y: number };
+
+export function Sidebar({ projects, plans, selected, onSelect, onAdd, onRemove }: Props) {
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const [confirming, setConfirming] = useState<Project | null>(null);
+  const [removing, setRemoving] = useState(false);
+
   const slugs = projects.map((p) => p.slug);
   const open = (slug: string | null) => plans.filter((p) => p.status !== "done" && (slug === null || p.project === slug)).length;
+  const totalPlans = (slug: string) => plans.filter((p) => p.project === slug).length;
+
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("blur", close);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("blur", close);
+    };
+  }, [menu]);
+
+  useEffect(() => {
+    if (!confirming) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !removing) setConfirming(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [confirming, removing]);
+
+  const handleRemoveClick = async (project: Project) => {
+    setMenu(null);
+    if (totalPlans(project.slug) > 0) {
+      setConfirming(project);
+      return;
+    }
+    await onRemove(project.slug);
+  };
+
+  const confirmRemove = async () => {
+    if (!confirming) return;
+    setRemoving(true);
+    try {
+      await onRemove(confirming.slug);
+      setConfirming(null);
+    } finally {
+      setRemoving(false);
+    }
+  };
+
+  const confirmPlanCount = confirming ? totalPlans(confirming.slug) : 0;
 
   return (
     <aside className="side">
@@ -39,6 +95,14 @@ export function Sidebar({ projects, plans, selected, onSelect, onAdd }: Props) {
             key={project.slug}
             className={selected === project.slug ? "on" : ""}
             onClick={() => onSelect(project.slug)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setMenu({
+                project,
+                x: Math.min(e.clientX, window.innerWidth - 188),
+                y: Math.min(e.clientY, window.innerHeight - 96),
+              });
+            }}
             title={project.path}
           >
             <span className="proj-dot" style={{ background: projectColor(project.slug, slugs) }} />
@@ -47,6 +111,48 @@ export function Sidebar({ projects, plans, selected, onSelect, onAdd }: Props) {
           </button>
         ))}
       </nav>
+
+      {menu && (
+        <div
+          className="ctx-menu"
+          style={{ left: menu.x, top: menu.y }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <button
+            onClick={() => {
+              const path = menu.project.path;
+              setMenu(null);
+              window.mdless.openFile(path);
+            }}
+          >
+            Open folder
+          </button>
+          <div className="ctx-sep" />
+          <button className="danger" onClick={() => handleRemoveClick(menu.project)}>
+            Remove project
+          </button>
+        </div>
+      )}
+
+      {confirming && (
+        <div className="overlay" onClick={() => !removing && setConfirming(null)}>
+          <div className="dialog confirm-dialog" onClick={(e) => e.stopPropagation()}>
+            <h3>Remove {confirming.name}?</h3>
+            <p className="confirm-copy">
+              This removes the project and its {confirmPlanCount} {confirmPlanCount === 1 ? "plan" : "plans"} from{" "}
+              <code>~/.mdless</code>. Your repository on disk is not touched.
+            </p>
+            <div className="dialog-foot">
+              <button className="btn" disabled={removing} onClick={() => setConfirming(null)}>
+                Cancel
+              </button>
+              <button className="btn btn-danger" disabled={removing} onClick={confirmRemove}>
+                {removing ? "Removing..." : "Remove project"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </aside>
   );
 }

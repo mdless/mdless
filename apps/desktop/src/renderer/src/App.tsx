@@ -36,6 +36,12 @@ export function App() {
     );
   }
 
+  const remove = async (slug: string) => {
+    await window.mdless.removeProject(slug);
+    if (selected === slug) setSelected(null);
+    await reload();
+  };
+
   const project = projects.find((p) => p.slug === selected) ?? null;
   return (
     <div className="app">
@@ -45,6 +51,7 @@ export function App() {
         selected={project?.slug ?? null}
         onSelect={setSelected}
         onAdd={() => setAdding(true)}
+        onRemove={remove}
       />
       <PlansPage projects={projects} project={project} plans={project ? plans.filter((p) => p.project === project.slug) : plans} />
     </div>

@@ -60,6 +60,7 @@ The desktop app is in development and not released yet.
 - On the first start, mdless finds the git repositories in your home folder, the most recent first, and you pick the projects to add.
 - You can search the repositories by name, folder or GitHub repository.
 - You can add more projects later with the + next to "Projects".
+- Right-click a project in the sidebar to open its folder or remove it from mdless (your repository on disk is never touched).
 - mdless keeps your projects and their plans in `~/.mdless`. It never writes in your repositories.
 - The plans page shows the plans of all projects, or of one project, grouped by stage: Backlog, Plan, Build, Review, Shipping and Done.
 - Each plan shows its project, its title, its number of phases, how many tasks are done, where the request came from and when the file last changed.
