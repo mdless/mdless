@@ -45,8 +45,7 @@ Every PR that an mdless agent opens shows that the work is done well:
 ## Development
 
 ```bash
-mise install   # Bun and Node, from mise.toml
-bun install
+mise run setup    # Bun and Node from mise.toml, then bun install
 bun run desktop   # start the desktop app
 bun run e2e       # end-to-end tests of the desktop app
 ```
