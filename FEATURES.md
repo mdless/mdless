@@ -72,7 +72,7 @@ The desktop app is in development and not released yet.
 - Click `Sync` (or `Save & sync` inside `Sources`) to run a read-only Claude session that pulls open, available items (unassigned or assigned to you) from the toggled sources (GitHub Issues, Sentry, Linear, Jira — using whatever CLIs or MCP servers Claude already has access to, with zero API keys or URLs to configure in mdless) straight into `Backlog`, and cleans up untouched `Backlog` items that were closed, deleted, or assigned to someone else remotely.
 - Imported tasks keep a clickable source pill (`GitHub #42`, `Sentry`, `Linear ENG-42`, `Jira APP-123`) linking back to the original item, are deduplicated automatically, and deleting an imported task dismisses it so future syncs won't bring it back.
 - Tasks in `Backlog` show a `Plan` button (in the list and inside the task page) that runs the planner agent on the request/issue and moves it to `Plan` ready to `Launch`.
-- mdless keeps your projects and their plans in `~/.mdless`. It never writes in your repositories.
+- mdless keeps your projects and their tasks in `~/.mdless`, one Markdown file per task: the front matter holds the task fields, the body is its plan. Tasks saved in the old `plans/` folder move to `tasks/` on startup. It never writes in your repositories.
 - A built-in "No project" workspace (`~/`) is always available in the sidebar for general machine tasks not tied to a repository.
 - The tasks page shows the tasks of all projects, or of one project, grouped by stage: Backlog, Plan, Build, Review, Shipping and Done.
 - Each task shows its project, its title, its number of phases, how many steps are done, where the request came from and when the file last changed.
@@ -83,8 +83,8 @@ The desktop app is in development and not released yet.
 - Long plans and long task lists scroll, while the header with `← Tasks`, `Plan`/`Launch`/`Merge` and the stage select stays fixed.
 - Tasks in the `Plan` stage with a ready plan show a `Launch` button (in the list, in the task page header, and at the end of the plan) that creates an isolated git worktree in `~/.mdless/worktrees/`, runs an autonomous Claude build agent end-to-end, checks off steps live, opens a pull request by default with screenshots or a diagram and the output of the checks, and moves the task to `Review`.
 - Inside a task view, a collapsed-by-default `Agent activity` drawer lets you inspect what the agent did or is doing live whenever you want, without cluttering the normal view.
-- Right-click a task in the list to regenerate its 5–6 word title (re-reading the task text and attached images, with a live loading indicator) or delete it. mdless asks before deleting, removes the plan and its agent activity from `~/.mdless`, and stops the agent if one is running. Your repository, branch and worktree are never touched.
+- Right-click a task in the list to regenerate its 5–6 word title (re-reading the task text and attached images, with a live loading indicator) or delete it. mdless asks before deleting, removes the task file and its agent activity from `~/.mdless`, and stops the agent if one is running. Your repository, branch and worktree are never touched.
 - Clicking a PR pill opens the PR description right inside mdless (use `⌘+click` / `Ctrl+click` to open it in your browser). Evidence images show there too, even for private repositories.
 - Tasks in `Review` with an open PR show a `Merge` button (in the list, inside the task page, and inside the PR description view) that instructs the agent to check CI, fix conflicts if needed, merge the PR, update your local default branch automatically (cleaning up the task's worktree), and move the task to `Done`.
-- When a plan file changes, the page updates on its own.
+- When a task file changes, the page updates on its own.
 - One button at the bottom of the sidebar toggles between light and dark. Light is the default. The change applies right away and is kept in `~/.mdless/settings.json`.

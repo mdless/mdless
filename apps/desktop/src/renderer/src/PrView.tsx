@@ -1,17 +1,17 @@
 import { useEffect, useState } from "react";
-import type { Plan, PlanningStatus, PrDetails } from "../../shared/api";
+import type { Task, PlanningStatus, PrDetails } from "../../shared/api";
 import { SpinnerIcon } from "./icons";
 import { MarkdownDoc } from "./MarkdownDoc";
 
 type Props = {
   url: string;
-  plan?: Plan | null;
+  task?: Task | null;
   planningState?: PlanningStatus | null;
   backLabel: string;
   onBack: () => void;
 };
 
-export function PrView({ url, plan = null, planningState = null, backLabel, onBack }: Props) {
+export function PrView({ url, task = null, planningState = null, backLabel, onBack }: Props) {
   const [pr, setPr] = useState<PrDetails | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -37,7 +37,7 @@ export function PrView({ url, plan = null, planningState = null, backLabel, onBa
   const isRunning = planningState?.status === "running";
   const isMerging = isRunning && planningState?.kind === "merge";
   const isError = planningState?.status === "error" && planningState.kind === "merge";
-  const canMerge = Boolean(plan && (plan.status === "review" || plan.status === "shipping") && plan.pr && !isRunning);
+  const canMerge = Boolean(task && (task.status === "review" || task.status === "shipping") && task.pr && !isRunning);
 
   return (
     <main className="main">
@@ -49,11 +49,11 @@ export function PrView({ url, plan = null, planningState = null, backLabel, onBa
           <span>/</span>
           <b className="ellipsis">{label}</b>
         </div>
-        {canMerge && plan && (
+        {canMerge && task && (
           <div className="plan-actions">
             <button
               className="btn btn-merge"
-              onClick={() => void window.mdless.mergeTask(plan.file)}
+              onClick={() => void window.mdless.mergeTask(task.file)}
               title="Ask the agent to check, resolve conflicts if needed, and merge this PR"
             >
               Merge
@@ -71,12 +71,12 @@ export function PrView({ url, plan = null, planningState = null, backLabel, onBa
         </div>
       )}
 
-      {isError && planningState && plan && (
+      {isError && planningState && task && (
         <div className="plan-banner plan-banner-err">
           <span>
             <b>Merge failed:</b> {planningState.detail}
           </span>
-          <button className="btn" onClick={() => void window.mdless.mergeTask(plan.file)}>
+          <button className="btn" onClick={() => void window.mdless.mergeTask(task.file)}>
             Retry
           </button>
         </div>
@@ -96,11 +96,11 @@ export function PrView({ url, plan = null, planningState = null, backLabel, onBa
           ) : (
             <p className="confirm-copy">No description.</p>
           )}
-          {canMerge && plan && (
+          {canMerge && task && (
             <div className="plan-cta">
               <button
                 className="btn btn-merge"
-                onClick={() => void window.mdless.mergeTask(plan.file)}
+                onClick={() => void window.mdless.mergeTask(task.file)}
                 title="Ask the agent to check, resolve conflicts if needed, and merge this PR"
               >
                 Merge

@@ -2,13 +2,14 @@ import {
   NO_PROJECT_SLUG,
   addProject,
   isTheme,
-  createPlan,
-  deletePlan,
+  createTask,
+  deleteTask,
   dismissProjectSource,
   findGitRepos,
-  listPlans,
+  listTasks,
   listProjects,
   mdlessHome,
+  migrateTasksFolders,
   noProject,
   parseFrontMatter,
   readAsset,
@@ -59,10 +60,10 @@ function windowBackground(): string {
 }
 let watcher: FSWatcher | null = null;
 let syncQueue: Promise<unknown> = Promise.resolve();
-const planLocks = new Map<string, Promise<unknown>>();
+const taskLocks = new Map<string, Promise<unknown>>();
 
-function withPlanLock<T>(planFile: string, fn: () => Promise<T>): Promise<T> {
-  const prev = planLocks.get(planFile) ?? Promise.resolve();
+function withTaskLock<T>(taskFile: string, fn: () => Promise<T>): Promise<T> {
+  const prev = taskLocks.get(taskFile) ?? Promise.resolve();
   const next = prev.then(fn, fn);
   // Swallow rejection on the lock chain so cleanup never triggers an unhandledRejection;
   // callers still receive the rejection through `next`.
@@ -72,9 +73,9 @@ function withPlanLock<T>(planFile: string, fn: () => Promise<T>): Promise<T> {
       () => {},
     )
     .finally(() => {
-      if (planLocks.get(planFile) === cleanup) planLocks.delete(planFile);
+      if (taskLocks.get(taskFile) === cleanup) taskLocks.delete(taskFile);
     });
-  planLocks.set(planFile, cleanup);
+  taskLocks.set(taskFile, cleanup);
   return next;
 }
 
@@ -94,7 +95,7 @@ function runSourcesSync(projectSlug?: string): Promise<SyncSourcesResult> {
     syncAllProjectSources({
       projectSlug: target,
       env: cliEnv(),
-      withPlanLock,
+      withTaskLock,
       canRemove: (file) => !getPlanningSnapshot()[file],
     }),
   );
@@ -130,7 +131,7 @@ function createWindow() {
   else window.loadFile(join(__dirname, "../renderer/index.html"));
 }
 
-// Tells the window when a project or a plan changes on disk, so the page
+// Tells the window when a project or a task changes on disk, so the page
 // stays in sync with edits made in an editor or by an agent.
 async function watchHome() {
   const home = mdlessHome();
@@ -170,24 +171,24 @@ async function resolveProjectPath(slug: string): Promise<{ path: string; isNoPro
   return found ? { path: found.path, isNoProject: false } : { path: noProject().path, isNoProject: true };
 }
 
-ipcMain.handle("mdless:listPlans", () => listPlans());
+ipcMain.handle("mdless:listTasks", () => listTasks());
 ipcMain.handle("mdless:listPlanning", () => getPlanningSnapshot());
-ipcMain.handle("mdless:createPlan", async (_event, project: string, prompt: string, images?: AssetInput[]) => {
-  const file = await createPlan(project, prompt, { images, status: "plan", prompt });
+ipcMain.handle("mdless:createTask", async (_event, project: string, prompt: string, images?: AssetInput[]) => {
+  const file = await createTask(project, prompt, { images, status: "plan", prompt });
   const target = await resolveProjectPath(project);
-  void runPlanner({ planFile: file, projectPath: target.path, prompt, isNoProject: target.isNoProject });
+  void runPlanner({ taskFile: file, projectPath: target.path, prompt, isNoProject: target.isNoProject });
   return file;
 });
 ipcMain.handle("mdless:replan", async (_event, file: string) => {
   const safe = assertInsideHome(file);
-  await withPlanLock(safe, async () => {
+  await withTaskLock(safe, async () => {
     const raw = await readFile(safe, "utf8");
     const { body } = parseFrontMatter(raw);
     const projectSlug = basename(dirname(dirname(safe)));
     const target = await resolveProjectPath(projectSlug);
-    // Reserve the run status synchronously before releasing the plan lock so a
+    // Reserve the run status synchronously before releasing the task lock so a
     // concurrent stale-ticket deletion cannot delete this file after the lock releases.
-    void runPlanner({ planFile: safe, projectPath: target.path, prompt: body.trim(), isNoProject: target.isNoProject });
+    void runPlanner({ taskFile: safe, projectPath: target.path, prompt: body.trim(), isNoProject: target.isNoProject });
   });
 });
 ipcMain.handle("mdless:regenerateTitle", async (_event, file: string) => {
@@ -197,20 +198,20 @@ ipcMain.handle("mdless:regenerateTitle", async (_event, file: string) => {
 ipcMain.handle("mdless:launchBuild", async (_event, file: string) => {
   const safe = assertInsideHome(file);
   const projectSlug = basename(dirname(dirname(safe)));
-  const planSlug = basename(safe, ".md");
+  const taskSlug = basename(safe, ".md");
   const target = await resolveProjectPath(projectSlug);
   void runBuilder({
-    planFile: safe,
+    taskFile: safe,
     projectSlug,
     projectPath: target.path,
-    planSlug,
+    taskSlug,
     isNoProject: target.isNoProject,
   });
 });
 // Deletes a task: stops its agent, records any external sourceId as dismissed
-// so sync won't re-import it, then removes its log and its plan file.
+// so sync won't re-import it, then removes its log and its task file.
 // The repository, the branch and the worktree stay as they are.
-ipcMain.handle("mdless:deletePlan", async (_event, file: string) => {
+ipcMain.handle("mdless:deleteTask", async (_event, file: string) => {
   const safe = assertInsideHome(file);
   try {
     const raw = await readFile(safe, "utf8");
@@ -220,11 +221,11 @@ ipcMain.handle("mdless:deletePlan", async (_event, file: string) => {
       await dismissProjectSource(projectSlug, data.sourceId);
     }
   } catch {
-    // Plan may already be missing.
+    // Task may already be missing.
   }
   stopRun(safe);
   await deleteAgentLog(safe);
-  await deletePlan(safe);
+  await deleteTask(safe);
 });
 ipcMain.handle("mdless:mergeTask", async (_event, file: string) => {
   const safe = assertInsideHome(file);
@@ -234,7 +235,7 @@ ipcMain.handle("mdless:mergeTask", async (_event, file: string) => {
   const projectSlug = basename(dirname(dirname(safe)));
   const target = await resolveProjectPath(projectSlug);
   void runMerger({
-    planFile: safe,
+    taskFile: safe,
     projectPath: target.path,
     prUrl: data.pr,
     worktreePath: data.worktree || null,
@@ -247,8 +248,8 @@ ipcMain.handle("mdless:openExternal", async (_event, url: string) => {
   if (!/^https?:\/\//i.test(url)) throw new Error("Refused non-http URL");
   await shell.openExternal(url);
 });
-ipcMain.handle("mdless:readPlan", (_event, file: string) => readFile(assertInsideHome(file), "utf8"));
-ipcMain.handle("mdless:writePlan", (_event, file: string, content: string) => writeFile(assertInsideHome(file), content, "utf8"));
+ipcMain.handle("mdless:readTask", (_event, file: string) => readFile(assertInsideHome(file), "utf8"));
+ipcMain.handle("mdless:writeTask", (_event, file: string, content: string) => writeFile(assertInsideHome(file), content, "utf8"));
 ipcMain.handle("mdless:saveAsset", (_event, input: AssetInput) => saveAsset(input));
 ipcMain.handle("mdless:readAsset", (_event, ref: string, contextFile?: string) =>
   contextFile ? readPlanAsset(assertInsideHome(contextFile), ref) : readAsset(ref),
@@ -270,6 +271,7 @@ app.whenReady().then(async () => {
   nativeTheme.themeSource = theme;
   // Repaint the window background after each switch.
   nativeTheme.on("updated", () => window?.setBackgroundColor(windowBackground()));
+  await migrateTasksFolders();
   await watchHome();
   createWindow();
   app.on("activate", () => {

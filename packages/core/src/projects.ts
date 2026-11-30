@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { githubSlug, readOriginUrl } from "./git.ts";
-import { mdlessHome, projectsDir } from "./home.ts";
+import { mdlessHome, projectsDir, tasksDir } from "./home.ts";
 
 export const NO_PROJECT_SLUG = "no-project";
 
@@ -22,7 +22,7 @@ export const SOURCE_KINDS = ["github", "sentry", "linear", "jira"] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
 // A project is a git repository that the user added to mdless. Its data lives
-// in ~/.mdless/projects/<slug>/: project.json, and the plans in plans/.
+// in ~/.mdless/projects/<slug>/: project.json, and the tasks in tasks/.
 export type Project = {
   slug: string;
   name: string;
@@ -83,13 +83,13 @@ export async function addProject(repoPath: string, home = mdlessHome()): Promise
   const remote = await readOriginUrl(repoPath);
   const project: Project = { slug, name, path: repoPath, remote, github: githubSlug(remote), addedAt: new Date().toISOString() };
   const dir = join(projectsDir(home), slug);
-  await mkdir(join(dir, "plans"), { recursive: true });
+  await mkdir(tasksDir(slug, home), { recursive: true });
   const { slug: _, ...data } = project;
   await writeFile(join(dir, "project.json"), JSON.stringify(data, null, 2) + "\n");
   return project;
 }
 
-// Removes the project and its plans from mdless. The repository is not touched.
+// Removes the project and its tasks from mdless. The repository is not touched.
 export async function removeProject(slug: string, home = mdlessHome()): Promise<void> {
   await rm(join(projectsDir(home), slug), { recursive: true, force: true });
 }

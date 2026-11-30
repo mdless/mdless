@@ -21,8 +21,8 @@ export type Sandbox = {
   repo: (name: string) => Promise<string>;
   // Adds a repository as a project, the way the app writes it.
   project: (name: string) => Promise<{ slug: string; path: string }>;
-  // Writes a plan file and returns its path.
-  plan: (project: string, slug: string, markdown: string) => Promise<string>;
+  // Writes a task file and returns its path.
+  task: (project: string, slug: string, markdown: string) => Promise<string>;
   // The calls made to the fake claude, one line each.
   claudeCalls: () => Promise<string[]>;
 };
@@ -58,13 +58,13 @@ export const test = base.extend<Fixtures>({
       project: async (name) => {
         const path = await repo(name);
         const dir = join(mdless, "projects", name);
-        await mkdir(join(dir, "plans"), { recursive: true });
+        await mkdir(join(dir, "tasks"), { recursive: true });
         const data = { name, path, remote: null, github: null, addedAt: new Date().toISOString() };
         await writeFile(join(dir, "project.json"), JSON.stringify(data, null, 2) + "\n");
         return { slug: name, path };
       },
-      plan: async (project, slug, markdown) => {
-        const file = join(mdless, "projects", project, "plans", `${slug}.md`);
+      task: async (project, slug, markdown) => {
+        const file = join(mdless, "projects", project, "tasks", `${slug}.md`);
         await mkdir(join(file, ".."), { recursive: true });
         await writeFile(file, markdown);
         return file;

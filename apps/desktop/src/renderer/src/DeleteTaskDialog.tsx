@@ -1,16 +1,16 @@
 import { useEffect, useState } from "react";
-import type { Plan } from "../../shared/api";
+import type { Task } from "../../shared/api";
 
 type Props = {
-  plan: Plan;
+  task: Task;
   isRunning: boolean;
   onClose: () => void;
   onDeleted?: () => void;
 };
 
-// Asks before deleting a task. Deleting removes the plan and its agent log from
+// Asks before deleting a task. Deleting removes the task file and its agent log from
 // ~/.mdless and stops its agent. The repository and the worktree stay.
-export function DeleteTaskDialog({ plan, isRunning, onClose, onDeleted }: Props) {
+export function DeleteTaskDialog({ task, isRunning, onClose, onDeleted }: Props) {
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -26,7 +26,7 @@ export function DeleteTaskDialog({ plan, isRunning, onClose, onDeleted }: Props)
     setDeleting(true);
     setError(null);
     try {
-      await window.mdless.deletePlan(plan.file);
+      await window.mdless.deleteTask(task.file);
       onClose();
       onDeleted?.();
     } catch (err) {
@@ -38,7 +38,7 @@ export function DeleteTaskDialog({ plan, isRunning, onClose, onDeleted }: Props)
   return (
     <div className="overlay" onClick={() => !deleting && onClose()}>
       <div className="dialog confirm-dialog" onClick={(e) => e.stopPropagation()}>
-        <h3>Delete {plan.title}?</h3>
+        <h3>Delete {task.title}?</h3>
         <p className="confirm-copy">
           This deletes the task and its agent activity from <code>~/.mdless</code>. Your repository and worktree are not
           touched.

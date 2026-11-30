@@ -14,8 +14,8 @@ Mind less, ship more. Agent loops and plans from Markdown files.
 One repository with three parts, as Bun workspaces:
 
 - `apps/cli`: the `@mdless/cli` package on npm. Runs agents written as Markdown files.
-- `apps/desktop`: the desktop app (Electron, React). Lists your projects and their plans.
-- `packages/core`: `@mdless/core`, the code both apps share: finding git repositories, the projects in `~/.mdless`, and reading plans. Not published. The desktop app bundles it.
+- `apps/desktop`: the desktop app (Electron, React). Lists your projects and their tasks.
+- `packages/core`: `@mdless/core`, the code both apps share: finding git repositories, the projects in `~/.mdless`, and reading tasks. Not published. The desktop app bundles it.
 
 Tool versions are in `mise.toml`. Run `mise run setup` at the root: it installs Bun and Node, then the dependencies. T3 Code runs it on every new worktree.
 
@@ -31,7 +31,7 @@ From the root, `bun run typecheck`, `bun run test` and `bun run build` run in ev
 The local file system is the source of truth. The app has no server and no database:
 
 - `~/.mdless/projects/<slug>/project.json`: a project, which is a git repository on this computer that the user added.
-- `~/.mdless/projects/<slug>/plans/*.md`: the tasks/plans of that project. They live outside the repository, so planning never touches the code.
+- `~/.mdless/projects/<slug>/tasks/*.md`: the tasks of that project, one file each. They live outside the repository, so planning never touches the code. On startup, the app renames an old `plans/` folder to `tasks/`.
 - `~/.mdless/assets/<checksum>.<ext>`: generic content-addressed blob store (like Active Storage) referenced via `asset://<key>` from any entity.
 - `~/.mdless/worktrees/<project>/<task>`: isolated git worktrees created only when launching a build agent (never during planning).
 - `~/.mdless/runs/<project>/<task>.jsonl`: append-only agent activity log shown in a collapsed drawer inside the task view.
@@ -40,7 +40,7 @@ The local file system is the source of truth. The app has no server and no datab
 - `MDLESS_CLAUDE` replaces the `claude` command that agents run, for tests.
 - `MDLESS_HEADLESS=1` keeps the window hidden and out of the Dock, for tests.
 
-A plan is a Markdown file. The first `#` heading is the title, each `##` heading starts a phase, and each `- [ ]` or `- [x]` line is a task. The front matter holds `status` (`backlog`, `plan`, `build`, `review`, `shipping` or `done`) and `source` (where the request came from). The app watches `~/.mdless` and updates when a file changes.
+A task is the main entity. It is a Markdown file: the front matter holds the task fields, and the body is its plan. The first `#` heading is the title, each `##` heading starts a phase, and each `- [ ]` or `- [x]` line is a step. The front matter holds `status` (`backlog`, `plan`, `build`, `review`, `shipping` or `done`) and `source` (where the request came from). The app watches `~/.mdless` and updates when a file changes.
 
 The window never reads files itself. It calls the main process through `window.mdless` (`src/preload/index.ts`, typed in `src/shared/api.ts`). Code that the CLI could use too goes in `packages/core`, with tests.
 
@@ -51,7 +51,7 @@ The window never reads files itself. It calls the main process through `window.m
 - Tests run headless: the window stays hidden and never takes focus, so you can keep working.
 - Each test gets its own temp folder: `HOME`, `MDLESS_HOME` and a log of the agent calls. Your files and `~/.mdless` are never touched.
 - `MDLESS_CLAUDE` points to `e2e/fake-claude.sh`, which answers right away with a fixed plan. The tests spend no tokens. The setup refuses to start the app without it.
-- Seed projects and plans with the `sandbox` fixture in `e2e/fixtures.ts`, then call `launch()`.
+- Seed projects and tasks with the `sandbox` fixture in `e2e/fixtures.ts`, then call `launch()`.
 - Name test files `*.e2e.ts`, so `bun test` skips them.
 - Each test saves a screenshot of the app at its end, in `.mdless-evidence/e2e/` (ignored by git).
 - CI runs them on Linux, with `xvfb-run` as the screen. It uploads the screenshots, and the Playwright report on failure.

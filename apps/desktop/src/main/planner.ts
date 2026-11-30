@@ -9,7 +9,7 @@ import {
   runsDir,
   sanitizePlanTitle,
   syncLocalDefaultBranch,
-  updatePlanFrontMatter,
+  updateTaskFrontMatter,
   updatePlanTitle,
   worktreesDir,
 } from "@mdless/core";
@@ -40,15 +40,15 @@ const runs = new Map<string, AgentRunStatus>();
 const listeners = new Set<Listener>();
 
 // One per active run. Lets stopRun kill the agent and tells the run to stop
-// writing to the plan, the log and the status.
+// writing to the task file, the log and the status.
 type RunControl = { child: ChildProcess | null; stopped: boolean };
 const controls = new Map<string, RunControl>();
 
 class RunStopped extends Error {}
 
-function startControl(planFile: string): RunControl {
+function startControl(taskFile: string): RunControl {
   const control: RunControl = { child: null, stopped: false };
-  controls.set(planFile, control);
+  controls.set(taskFile, control);
   return control;
 }
 
@@ -56,40 +56,40 @@ function checkStopped(control: RunControl) {
   if (control.stopped) throw new RunStopped("Run stopped");
 }
 
-function endControl(planFile: string, control: RunControl) {
-  if (controls.get(planFile) === control) controls.delete(planFile);
+function endControl(taskFile: string, control: RunControl) {
+  if (controls.get(taskFile) === control) controls.delete(taskFile);
 }
 
-// Stops the agent working on a plan, if any, and clears its status.
-export function stopRun(planFile: string): void {
-  const control = controls.get(planFile);
+// Stops the agent working on a task, if any, and clears its status.
+export function stopRun(taskFile: string): void {
+  const control = controls.get(taskFile);
   if (control) {
     control.stopped = true;
     control.child?.kill("SIGTERM");
-    controls.delete(planFile);
+    controls.delete(taskFile);
   }
-  if (runs.delete(planFile) || control) emit();
+  if (runs.delete(taskFile) || control) emit();
 }
 
-export async function deleteAgentLog(planFile: string): Promise<void> {
-  await rm(logFileFor(planFile), { force: true });
+export async function deleteAgentLog(taskFile: string): Promise<void> {
+  await rm(logFileFor(taskFile), { force: true });
 }
 
-function logFileFor(planFile: string): string {
-  const projectSlug = basename(dirname(dirname(planFile)));
-  const planSlug = basename(planFile, ".md");
-  return join(runsDir(), projectSlug, `${planSlug}.jsonl`);
+function logFileFor(taskFile: string): string {
+  const projectSlug = basename(dirname(dirname(taskFile)));
+  const taskSlug = basename(taskFile, ".md");
+  return join(runsDir(), projectSlug, `${taskSlug}.jsonl`);
 }
 
-async function appendLog(planFile: string, entry: AgentLogEntry): Promise<void> {
-  const file = logFileFor(planFile);
+async function appendLog(taskFile: string, entry: AgentLogEntry): Promise<void> {
+  const file = logFileFor(taskFile);
   await mkdir(dirname(file), { recursive: true });
   await appendFile(file, JSON.stringify(entry) + "\n", "utf8");
 }
 
-export async function readAgentLog(planFile: string): Promise<AgentLogEntry[]> {
+export async function readAgentLog(taskFile: string): Promise<AgentLogEntry[]> {
   try {
-    const raw = await readFile(logFileFor(planFile), "utf8");
+    const raw = await readFile(logFileFor(taskFile), "utf8");
     const entries: AgentLogEntry[] = [];
     for (const line of raw.split(/\r?\n/)) {
       if (!line.trim()) continue;
@@ -166,13 +166,13 @@ function summarizeTool(name: string, input: Record<string, unknown> | undefined,
 function runClaudeStream(params: {
   cwd: string;
   args: string[];
-  planFile: string;
+  taskFile: string;
   kind: "plan" | "build" | "merge";
   startedAt: number;
   writingDetail: string;
   control: RunControl;
 }): Promise<{ text: string; allText: string }> {
-  const { cwd, args, planFile, kind, startedAt, writingDetail, control } = params;
+  const { cwd, args, taskFile, kind, startedAt, writingDetail, control } = params;
   return new Promise((resolvePromise, rejectPromise) => {
     const child = spawn(claudeCommand(), args, {
       cwd,
@@ -201,16 +201,16 @@ function runClaudeStream(params: {
         for (const block of evt.message.content) {
           if (block.type === "tool_use") {
             const summary = summarizeTool(String(block.name ?? "tool"), block.input, toolStep++);
-            void appendLog(planFile, { at: Date.now(), kind: "tool", text: summary });
-            runs.set(planFile, { kind, status: "running", detail: summary, startedAt });
+            void appendLog(taskFile, { at: Date.now(), kind: "tool", text: summary });
+            runs.set(taskFile, { kind, status: "running", detail: summary, startedAt });
             emit();
           } else if (block.type === "text" && typeof block.text === "string" && block.text.trim()) {
             const trimmed = block.text.trim();
             texts.push(trimmed);
             textChunks.push(trimmed);
             const short = trimmed.split("\n")[0].slice(0, 140);
-            void appendLog(planFile, { at: Date.now(), kind: "text", text: short });
-            runs.set(planFile, { kind, status: "running", detail: writingDetail, startedAt });
+            void appendLog(taskFile, { at: Date.now(), kind: "text", text: short });
+            runs.set(taskFile, { kind, status: "running", detail: writingDetail, startedAt });
             emit();
           }
         }
@@ -319,8 +319,8 @@ export async function generateShortTitle(userPrompt: string, imageAbsPaths: stri
   }
 }
 
-export async function regeneratePlanTitle(planFile: string): Promise<string | null> {
-  const existingRaw = await readFile(planFile, "utf8");
+export async function regeneratePlanTitle(taskFile: string): Promise<string | null> {
+  const existingRaw = await readFile(taskFile, "utf8");
   const { body } = parseFrontMatter(existingRaw);
   // Strip the old H1 so Haiku isn't biased by a bad previous title.
   const withoutHeading = body.replace(/^#\s+.*$/m, "").trim();
@@ -328,12 +328,12 @@ export async function regeneratePlanTitle(planFile: string): Promise<string | nu
   const imageAbsPaths = extractPlanImages(existingRaw)
     .map((img) => img.path)
     .filter((p) => !/^https?:\/\//i.test(p))
-    .map((p) => resolvePlanImagePath(planFile, p))
+    .map((p) => resolvePlanImagePath(taskFile, p))
     .filter((p): p is string => p !== null);
 
-  const ownedStatus = !runs.has(planFile);
+  const ownedStatus = !runs.has(taskFile);
   if (ownedStatus) {
-    runs.set(planFile, { kind: "plan", status: "running", detail: "Picking a title…", startedAt: Date.now() });
+    runs.set(taskFile, { kind: "plan", status: "running", detail: "Picking a title…", startedAt: Date.now() });
     emit();
   }
 
@@ -341,14 +341,14 @@ export async function regeneratePlanTitle(planFile: string): Promise<string | nu
     const nextTitle = await generateShortTitle(contextText, imageAbsPaths);
     if (nextTitle) {
       // Re-read before writing so live checkbox updates from an active build aren't lost.
-      const latestRaw = await readFile(planFile, "utf8");
-      await writeFile(planFile, updatePlanTitle(latestRaw, nextTitle), "utf8");
-      await appendLog(planFile, { at: Date.now(), kind: "status", text: `Titled: ${nextTitle}` });
+      const latestRaw = await readFile(taskFile, "utf8");
+      await writeFile(taskFile, updatePlanTitle(latestRaw, nextTitle), "utf8");
+      await appendLog(taskFile, { at: Date.now(), kind: "status", text: `Titled: ${nextTitle}` });
     }
     return nextTitle;
   } finally {
-    if (ownedStatus && runs.get(planFile)?.detail === "Picking a title…") {
-      runs.delete(planFile);
+    if (ownedStatus && runs.get(taskFile)?.detail === "Picking a title…") {
+      runs.delete(taskFile);
       emit();
     }
   }
@@ -384,40 +384,40 @@ Output ONLY the Markdown plan body (no YAML front matter, no surrounding code fe
 }
 
 export async function runPlanner(params: {
-  planFile: string;
+  taskFile: string;
   projectPath: string;
   prompt: string;
   isNoProject?: boolean;
 }): Promise<void> {
-  const { planFile, projectPath, prompt, isNoProject = false } = params;
-  if (runs.get(planFile)?.status === "running") return;
-  const control = startControl(planFile);
+  const { taskFile, projectPath, prompt, isNoProject = false } = params;
+  if (runs.get(taskFile)?.status === "running") return;
+  const control = startControl(taskFile);
   const startedAt = Date.now();
   // Mark running synchronously before any await so concurrent sync reconciliation
   // sees the active planner run immediately.
-  runs.set(planFile, { kind: "plan", status: "running", detail: "Picking a title…", startedAt });
+  runs.set(taskFile, { kind: "plan", status: "running", detail: "Picking a title…", startedAt });
   emit();
-  await appendLog(planFile, { at: startedAt, kind: "status", text: "Picking a short title…" });
+  await appendLog(taskFile, { at: startedAt, kind: "status", text: "Picking a short title…" });
 
   try {
-    const existingRaw = await readFile(planFile, "utf8");
+    const existingRaw = await readFile(taskFile, "utf8");
     const imageAbsPaths = extractPlanImages(existingRaw)
       .map((img) => img.path)
       .filter((p) => !/^https?:\/\//i.test(p))
-      .map((p) => resolvePlanImagePath(planFile, p))
+      .map((p) => resolvePlanImagePath(taskFile, p))
       .filter((p): p is string => p !== null);
 
     // Step 1: fast Haiku call reading both the text and any attached images for a 5–6 word title.
     const shortTitle = await generateShortTitle(prompt, imageAbsPaths);
     checkStopped(control);
     if (shortTitle) {
-      const currentRaw = await readFile(planFile, "utf8");
-      await writeFile(planFile, updatePlanTitle(currentRaw, shortTitle), "utf8");
-      await appendLog(planFile, { at: Date.now(), kind: "status", text: `Titled: ${shortTitle}` });
+      const currentRaw = await readFile(taskFile, "utf8");
+      await writeFile(taskFile, updatePlanTitle(currentRaw, shortTitle), "utf8");
+      await appendLog(taskFile, { at: Date.now(), kind: "status", text: `Titled: ${shortTitle}` });
     }
 
     // Step 2: full read-only codebase + image inspection and implementation plan.
-    runs.set(planFile, { kind: "plan", status: "running", detail: "Exploring the project…", startedAt });
+    runs.set(taskFile, { kind: "plan", status: "running", detail: "Exploring the project…", startedAt });
     emit();
 
     const fullPrompt = buildPlannerPrompt(prompt, projectPath, imageAbsPaths, isNoProject);
@@ -434,7 +434,7 @@ export async function runPlanner(params: {
         "--output-format",
         "stream-json",
       ],
-      planFile,
+      taskFile,
       kind: "plan",
       startedAt,
       writingDetail: "Sketching out the plan…",
@@ -444,20 +444,20 @@ export async function runPlanner(params: {
 
     if (!text.trim()) throw new Error("Agent returned an empty plan.");
 
-    const latestRaw = await readFile(planFile, "utf8");
+    const latestRaw = await readFile(taskFile, "utf8");
     const merged = mergeGeneratedPlan(latestRaw, text);
-    await writeFile(planFile, merged, "utf8");
-    await appendLog(planFile, { at: Date.now(), kind: "status", text: "Plan ready" });
-    runs.delete(planFile);
+    await writeFile(taskFile, merged, "utf8");
+    await appendLog(taskFile, { at: Date.now(), kind: "status", text: "Plan ready" });
+    runs.delete(taskFile);
     emit();
   } catch (err) {
     if (control.stopped) return;
     const message = err instanceof Error ? err.message : String(err);
-    await appendLog(planFile, { at: Date.now(), kind: "error", text: message });
-    runs.set(planFile, { kind: "plan", status: "error", detail: message.slice(0, 160), startedAt });
+    await appendLog(taskFile, { at: Date.now(), kind: "error", text: message });
+    runs.set(taskFile, { kind: "plan", status: "error", detail: message.slice(0, 160), startedAt });
     emit();
   } finally {
-    endControl(planFile, control);
+    endControl(taskFile, control);
   }
 }
 
@@ -466,9 +466,9 @@ async function git(cwd: string, args: string[]): Promise<string> {
   return stdout.trim();
 }
 
-async function ensureWorktree(projectPath: string, projectSlug: string, planSlug: string): Promise<{ branch: string; worktreePath: string }> {
-  const branch = `mdless/${planSlug}`;
-  const worktreePath = join(worktreesDir(), projectSlug, planSlug);
+async function ensureWorktree(projectPath: string, projectSlug: string, taskSlug: string): Promise<{ branch: string; worktreePath: string }> {
+  const branch = `mdless/${taskSlug}`;
+  const worktreePath = join(worktreesDir(), projectSlug, taskSlug);
 
   try {
     await access(worktreePath);
@@ -533,25 +533,25 @@ Every PR must show that the work is done well. Keep all evidence files in \`.mdl
 - If you cannot make an image (no Chrome, no GitHub remote, the app will not start), say why in the PR body instead of leaving it out silently.`;
 
 function buildExecutionPrompt(params: {
-  planFile: string;
+  taskFile: string;
   planContent: string;
   imageAbsPaths: string[];
   worktreePath: string;
   branch: string | null;
   isNoProject: boolean;
 }): string {
-  const { planFile, planContent, imageAbsPaths, worktreePath, branch, isNoProject } = params;
+  const { taskFile, planContent, imageAbsPaths, worktreePath, branch, isNoProject } = params;
   const imagesSection =
     imageAbsPaths.length > 0
       ? `\nAttached reference screenshots (inspect with Read before making UI changes):\n${imageAbsPaths.map((p) => `- ${p}`).join("\n")}\n`
       : "";
 
   const shipSection = isNoProject
-    ? `Complete the task cleanly in ${worktreePath}, verify your results, and mark completed steps as \`- [x]\` in ${planFile}.`
+    ? `Complete the task cleanly in ${worktreePath}, verify your results, and mark completed steps as \`- [x]\` in ${taskFile}.`
     : `You are working inside an isolated git worktree at ${worktreePath} on branch \`${branch}\`.
 - Implement every phase and step in the plan cleanly.
 - If dependencies are missing in this fresh worktree, install them first (e.g. \`bun install\` / \`npm install\`).
-- As you finish each step, update ${planFile} to check off \`- [x]\` so the builder sees live progress in mdless.
+- As you finish each step, update ${taskFile} to check off \`- [x]\` so the builder sees live progress in mdless.
 - Run the repository's typecheck, tests, and build checks and fix any failures before finishing.
 - Commit your work cleanly on \`${branch}\` and push it (\`git push -u origin ${branch}\`).
 - Open a Pull Request with \`gh pr create --title "..." --body-file .mdless-evidence/pr.md\`: a clear title, a short summary, and the evidence below.
@@ -563,7 +563,7 @@ ${EVIDENCE_SECTION}`;
 
 No human is watching this session. Maximize autonomy:
 - Never stop to ask questions or wait for approval. Pick reasonable defaults and complete the task end-to-end.
-- Plan file on disk: ${planFile}
+- Plan file on disk: ${taskFile}
 
 ${shipSection}
 ${imagesSection}
@@ -612,22 +612,22 @@ export async function readPrDetails(url: string): Promise<PrDetails> {
 }
 
 export async function runBuilder(params: {
-  planFile: string;
+  taskFile: string;
   projectSlug: string;
   projectPath: string;
-  planSlug: string;
+  taskSlug: string;
   isNoProject?: boolean;
 }): Promise<void> {
-  const { planFile, projectSlug, projectPath, planSlug, isNoProject = false } = params;
-  if (runs.get(planFile)?.status === "running") return;
-  const control = startControl(planFile);
+  const { taskFile, projectSlug, projectPath, taskSlug, isNoProject = false } = params;
+  if (runs.get(taskFile)?.status === "running") return;
+  const control = startControl(taskFile);
   const startedAt = Date.now();
-  await appendLog(planFile, {
+  await appendLog(taskFile, {
     at: startedAt,
     kind: "status",
     text: "Getting things ready…",
   });
-  runs.set(planFile, {
+  runs.set(taskFile, {
     kind: "build",
     status: "running",
     detail: "Getting things ready…",
@@ -641,33 +641,33 @@ export async function runBuilder(params: {
     let worktreePath: string | null = null;
 
     if (!isNoProject) {
-      const wt = await ensureWorktree(projectPath, projectSlug, planSlug);
+      const wt = await ensureWorktree(projectPath, projectSlug, taskSlug);
       branch = wt.branch;
       worktreePath = wt.worktreePath;
       cwd = wt.worktreePath;
       checkStopped(control);
-      await appendLog(planFile, { at: Date.now(), kind: "status", text: "Workspace ready, starting build…" });
+      await appendLog(taskFile, { at: Date.now(), kind: "status", text: "Workspace ready, starting build…" });
     }
 
-    const initialRaw = await readFile(planFile, "utf8");
-    const updatedRaw = updatePlanFrontMatter(initialRaw, {
+    const initialRaw = await readFile(taskFile, "utf8");
+    const updatedRaw = updateTaskFrontMatter(initialRaw, {
       status: "build",
       branch,
       worktree: worktreePath,
     });
-    await writeFile(planFile, updatedRaw, "utf8");
+    await writeFile(taskFile, updatedRaw, "utf8");
 
     const imageAbsPaths = extractPlanImages(updatedRaw)
       .map((img) => img.path)
       .filter((p) => !/^https?:\/\//i.test(p))
-      .map((p) => resolvePlanImagePath(planFile, p))
+      .map((p) => resolvePlanImagePath(taskFile, p))
       .filter((p): p is string => p !== null);
 
-    runs.set(planFile, { kind: "build", status: "running", detail: "Getting started…", startedAt });
+    runs.set(taskFile, { kind: "build", status: "running", detail: "Getting started…", startedAt });
     emit();
 
     const prompt = buildExecutionPrompt({
-      planFile,
+      taskFile,
       planContent: updatedRaw,
       imageAbsPaths,
       worktreePath: cwd,
@@ -678,7 +678,7 @@ export async function runBuilder(params: {
     const { allText } = await runClaudeStream({
       cwd,
       args: ["-p", prompt, "--dangerously-skip-permissions", "--verbose", "--output-format", "stream-json"],
-      planFile,
+      taskFile,
       kind: "build",
       startedAt,
       writingDetail: "Bringing it to life…",
@@ -687,28 +687,28 @@ export async function runBuilder(params: {
 
     const prUrl = isNoProject ? null : (extractPrUrl(allText) ?? (await detectBranchPrUrl(cwd)));
     checkStopped(control);
-    const latestRaw = await readFile(planFile, "utf8");
-    const finalRaw = updatePlanFrontMatter(latestRaw, {
+    const latestRaw = await readFile(taskFile, "utf8");
+    const finalRaw = updateTaskFrontMatter(latestRaw, {
       status: isNoProject ? "done" : "review",
       pr: prUrl,
     });
-    await writeFile(planFile, finalRaw, "utf8");
-    await appendLog(planFile, {
+    await writeFile(taskFile, finalRaw, "utf8");
+    await appendLog(taskFile, {
       at: Date.now(),
       kind: "status",
       text: prUrl ? `Build finished · PR opened: ${prUrl}` : "Build finished",
     });
 
-    runs.delete(planFile);
+    runs.delete(taskFile);
     emit();
   } catch (err) {
     if (control.stopped) return;
     const message = err instanceof Error ? err.message : String(err);
-    await appendLog(planFile, { at: Date.now(), kind: "error", text: message });
-    runs.set(planFile, { kind: "build", status: "error", detail: message.slice(0, 160), startedAt });
+    await appendLog(taskFile, { at: Date.now(), kind: "error", text: message });
+    runs.set(taskFile, { kind: "build", status: "error", detail: message.slice(0, 160), startedAt });
     emit();
   } finally {
-    endControl(planFile, control);
+    endControl(taskFile, control);
   }
 }
 
@@ -757,18 +757,18 @@ async function detectAuthoritativeDefaultBranch(projectPath: string, prUrl: stri
 }
 
 export async function runMerger(params: {
-  planFile: string;
+  taskFile: string;
   projectPath: string;
   prUrl: string;
   worktreePath: string | null;
   mergedBranch?: string | null;
 }): Promise<void> {
-  const { planFile, projectPath, prUrl, worktreePath, mergedBranch = null } = params;
-  if (runs.get(planFile)?.status === "running") return;
-  const control = startControl(planFile);
+  const { taskFile, projectPath, prUrl, worktreePath, mergedBranch = null } = params;
+  if (runs.get(taskFile)?.status === "running") return;
+  const control = startControl(taskFile);
   const startedAt = Date.now();
-  await appendLog(planFile, { at: startedAt, kind: "status", text: "Getting ready to merge…" });
-  runs.set(planFile, { kind: "merge", status: "running", detail: "Getting ready to merge…", startedAt });
+  await appendLog(taskFile, { at: startedAt, kind: "status", text: "Getting ready to merge…" });
+  runs.set(taskFile, { kind: "merge", status: "running", detail: "Getting ready to merge…", startedAt });
   emit();
 
   try {
@@ -785,8 +785,8 @@ export async function runMerger(params: {
     const defaultBranch = await detectAuthoritativeDefaultBranch(projectPath, prUrl);
     checkStopped(control);
 
-    const initialRaw = await readFile(planFile, "utf8");
-    await writeFile(planFile, updatePlanFrontMatter(initialRaw, { status: "shipping" }), "utf8");
+    const initialRaw = await readFile(taskFile, "utf8");
+    await writeFile(taskFile, updateTaskFrontMatter(initialRaw, { status: "shipping" }), "utf8");
 
     // If the PR is already merged (e.g. resuming post-merge cleanup after a restart),
     // skip launching the merge agent and go straight to syncing and marking Done.
@@ -812,7 +812,7 @@ The builder approved this task and clicked Merge. Your job is to get Pull Reques
       await runClaudeStream({
         cwd,
         args: ["-p", prompt, "--dangerously-skip-permissions", "--verbose", "--output-format", "stream-json"],
-        planFile,
+        taskFile,
         kind: "merge",
         startedAt,
         writingDetail: "Shipping it…",
@@ -826,7 +826,7 @@ The builder approved this task and clicked Merge. Your job is to get Pull Reques
       }
     }
 
-    runs.set(planFile, { kind: "merge", status: "running", detail: "Updating your project…", startedAt });
+    runs.set(taskFile, { kind: "merge", status: "running", detail: "Updating your project…", startedAt });
     emit();
     const sync = await syncLocalDefaultBranch(projectPath, {
       worktreePath,
@@ -848,7 +848,7 @@ The builder approved this task and clicked Merge. Your job is to get Pull Reques
               ? "Merged (could not determine default branch; skipped local sync)"
               : null;
     if (syncMsg) {
-      await appendLog(planFile, { at: Date.now(), kind: "status", text: syncMsg });
+      await appendLog(taskFile, { at: Date.now(), kind: "status", text: syncMsg });
     }
     if (sync.worktreeSkipReason) {
       const reasonText =
@@ -857,24 +857,24 @@ The builder approved this task and clicked Merge. Your job is to get Pull Reques
           : sync.worktreeSkipReason === "unpushed"
             ? "unpushed local commits"
             : "branch mismatch";
-      await appendLog(planFile, {
+      await appendLog(taskFile, {
         at: Date.now(),
         kind: "status",
         text: `Kept task worktree (${reasonText})`,
       });
     }
 
-    const latestRaw = await readFile(planFile, "utf8");
+    const latestRaw = await readFile(taskFile, "utf8");
     await writeFile(
-      planFile,
-      updatePlanFrontMatter(latestRaw, {
+      taskFile,
+      updateTaskFrontMatter(latestRaw, {
         status: "done",
         ...(sync.worktreeRemoved ? { worktree: null } : {}),
       }),
       "utf8",
     );
-    await appendLog(planFile, { at: Date.now(), kind: "status", text: "Merged and done!" });
-    runs.delete(planFile);
+    await appendLog(taskFile, { at: Date.now(), kind: "status", text: "Merged and done!" });
+    runs.delete(taskFile);
     emit();
   } catch (err) {
     if (control.stopped) return;
@@ -882,15 +882,15 @@ The builder approved this task and clicked Merge. Your job is to get Pull Reques
     const stillOpen = !(await readPrMergeState(prUrl).then((s) => s.merged).catch(() => false));
     if (stillOpen) {
       try {
-        const latestRaw = await readFile(planFile, "utf8");
-        await writeFile(planFile, updatePlanFrontMatter(latestRaw, { status: "review" }), "utf8");
+        const latestRaw = await readFile(taskFile, "utf8");
+        await writeFile(taskFile, updateTaskFrontMatter(latestRaw, { status: "review" }), "utf8");
       } catch {}
     }
     const message = err instanceof Error ? err.message : String(err);
-    await appendLog(planFile, { at: Date.now(), kind: "error", text: message });
-    runs.set(planFile, { kind: "merge", status: "error", detail: message.slice(0, 160), startedAt });
+    await appendLog(taskFile, { at: Date.now(), kind: "error", text: message });
+    runs.set(taskFile, { kind: "merge", status: "error", detail: message.slice(0, 160), startedAt });
     emit();
   } finally {
-    endControl(planFile, control);
+    endControl(taskFile, control);
   }
 }

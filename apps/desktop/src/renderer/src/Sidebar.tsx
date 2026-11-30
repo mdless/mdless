@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
-import type { Plan, Project, Theme } from "../../shared/api";
+import type { Task, Project, Theme } from "../../shared/api";
 import { NO_PROJECT_SLUG, projectColor } from "./format";
 import logo from "./assets/logo.png";
-import { MoonIcon, PlansIcon, PlusIcon, SunIcon, TerminalIcon } from "./icons";
+import { MoonIcon, TasksIcon, PlusIcon, SunIcon, TerminalIcon } from "./icons";
 
 type Props = {
   projects: Project[];
-  plans: Plan[];
+  tasks: Task[];
   selected: string | null;
   onSelect: (slug: string | null) => void;
   onAdd: () => void;
@@ -18,14 +18,14 @@ type Props = {
 
 type MenuState = { project: Project; x: number; y: number };
 
-export function Sidebar({ projects, plans, selected, onSelect, onAdd, onConfigureSources, onRemove, theme, onThemeChange }: Props) {
+export function Sidebar({ projects, tasks, selected, onSelect, onAdd, onConfigureSources, onRemove, theme, onThemeChange }: Props) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [confirming, setConfirming] = useState<Project | null>(null);
   const [removing, setRemoving] = useState(false);
 
   const slugs = projects.map((p) => p.slug);
-  const open = (slug: string | null) => plans.filter((p) => p.status !== "done" && (slug === null || p.project === slug)).length;
-  const totalPlans = (slug: string) => plans.filter((p) => p.project === slug).length;
+  const open = (slug: string | null) => tasks.filter((p) => p.status !== "done" && (slug === null || p.project === slug)).length;
+  const totalTasks = (slug: string) => tasks.filter((p) => p.project === slug).length;
 
   useEffect(() => {
     if (!menu) return;
@@ -54,7 +54,7 @@ export function Sidebar({ projects, plans, selected, onSelect, onAdd, onConfigur
 
   const handleRemoveClick = async (project: Project) => {
     setMenu(null);
-    if (totalPlans(project.slug) > 0) {
+    if (totalTasks(project.slug) > 0) {
       setConfirming(project);
       return;
     }
@@ -72,7 +72,7 @@ export function Sidebar({ projects, plans, selected, onSelect, onAdd, onConfigur
     }
   };
 
-  const confirmPlanCount = confirming ? totalPlans(confirming.slug) : 0;
+  const confirmTaskCount = confirming ? totalTasks(confirming.slug) : 0;
 
   return (
     <aside className="side">
@@ -81,7 +81,7 @@ export function Sidebar({ projects, plans, selected, onSelect, onAdd, onConfigur
       </div>
       <nav className="nav">
         <button className={selected === null ? "on" : ""} onClick={() => onSelect(null)}>
-          <PlansIcon />
+          <TasksIcon />
           All tasks
           <span className="count">{open(null) || ""}</span>
         </button>
@@ -172,7 +172,7 @@ export function Sidebar({ projects, plans, selected, onSelect, onAdd, onConfigur
           <div className="dialog confirm-dialog" onClick={(e) => e.stopPropagation()}>
             <h3>Remove {confirming.name}?</h3>
             <p className="confirm-copy">
-              This removes the project and its {confirmPlanCount} {confirmPlanCount === 1 ? "task" : "tasks"} from{" "}
+              This removes the project and its {confirmTaskCount} {confirmTaskCount === 1 ? "task" : "tasks"} from{" "}
               <code>~/.mdless</code>. Your repository on disk is not touched.
             </p>
             <div className="dialog-foot">
