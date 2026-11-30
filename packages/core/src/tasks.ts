@@ -181,7 +181,7 @@ export async function createTask(project: string, titleOrPrompt: string, homeOrO
 export async function deleteTask(file: string, home = mdlessHome()): Promise<void> {
   const root = resolve(projectsDir(home));
   const target = resolve(file);
-  if (!target.startsWith(root + sep) || !target.endsWith(".md")) throw new Error("Refused to delete a file outside the mdless tasks");
+  if (!target.startsWith(root + sep) || !target.endsWith(".md")) throw new Error("Refused to delete a file outside the mdless plans");
   await rm(target, { force: true });
 }
 

@@ -33,7 +33,8 @@ export async function migrateTasksFolders(home = mdlessHome()): Promise<void> {
     if (!(await isDir(from))) continue;
     // rmdir only removes an empty folder. A tasks/ folder with files stays.
     if ((await exists(to)) && !(await rmdir(to).then(() => true, () => false))) continue;
-    await rename(from, to);
+    // One broken project must not keep the app from starting.
+    await rename(from, to).catch((error) => console.error(`Could not move ${from} to ${to}:`, error));
   }
 }
 
