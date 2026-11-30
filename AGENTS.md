@@ -118,18 +118,29 @@ Whenever you change the data model (files/folders in `~/.mdless`, front matter f
 
 Do not publish by hand. Only the CLI is published. Every push to `main` (eg a merged pull request) runs `.github/workflows/publish.yml`. It runs the checks of every part, so each commit shows its status. If they pass, semantic-release reads the commit messages since the last release and picks the next version:
 
-| Commit                                            | Release                  |
-| ------------------------------------------------- | ------------------------ |
-| `fix: ...`, `perf: ...`                           | patch (1.2.3 -> 1.2.4)   |
-| `feat: ...`                                       | minor (1.2.3 -> 1.3.0)   |
-| `feat!: ...`, or a `BREAKING CHANGE:` footer      | major (1.2.3 -> 2.0.0)   |
-| `chore:`, `docs:`, `refactor:`, `test:`, `ci:`    | no release               |
+| Commit                                               | Release                  |
+| ---------------------------------------------------- | ------------------------ |
+| `fix(cli): ...`, `perf(cli): ...`                    | patch (1.2.3 -> 1.2.4)   |
+| `feat(cli): ...`                                     | minor (1.2.3 -> 1.3.0)   |
+| `feat(cli)!: ...`, or a `BREAKING CHANGE:` footer    | major (1.2.3 -> 2.0.0)   |
+| `chore`, `docs`, `refactor`, `test`, `build`, `ci`   | no release               |
 
 Only commits that change a file in `apps/cli` or `packages/core` count, since the CLI bundles the core (`apps/cli/scripts/release-commits.mjs`, set in `apps/cli/.releaserc.json`). A merge that only changes the desktop app gives no release, whatever its title. Tags stay `vX.Y.Z`.
 
-The highest one wins: a merge with one `feat:` and three `fix:` commits gives a minor. The type must be in lowercase: `Feat:` gives no release. The type `revert:` also gives no release.
+The highest one wins: a merge with one `feat` and three `fix` commits gives a minor. The type must be in lowercase: `Feat(cli):` gives no release. The type `revert` also gives no release.
 
-Merge pull requests with squash merge. The pull-request title then becomes the commit message on `main`, so the title decides the release. `.github/workflows/pr-title.yml` checks the title on every pull request and shows the release it will give. Run the same check locally with `sh scripts/check-pr-title.sh "<title>"`.
+Merge pull requests with squash merge. The pull-request title then becomes the commit message on `main`, so the title decides the release. `.github/workflows/pr-title.yml` checks the title on every pull request and shows the release it will give. Run the same check locally with `sh scripts/check-pr-title.sh "<title>"`. Its tests are in `apps/cli/scripts/release.test.ts`.
+
+Every title has a scope: what the change touches. Several scopes are separated by a comma, eg `feat(cli,desktop): ...`. The allowed scopes (in `scripts/check-pr-title.sh`):
+
+- `cli`: the CLI (`apps/cli`)
+- `desktop`: the desktop app (`apps/desktop`)
+- `core`: the shared code (`packages/core`)
+- `ci`: GitHub workflows and release scripts, eg `chore(ci): ...`
+- `deps`: dependencies
+- `repo`: the rest, eg root files, docs and agent skills
+
+The scope never decides the release, the changed files do. So a wrong scope can never skip or trigger one. The scope only trims the release notes: a commit whose scopes name neither `cli` nor `core` is left out of them, eg a `fix(desktop): ...` that also touched `packages/core`.
 
 After it picks the version, semantic-release publishes to npm (trusted publishing, no token), and creates the git tag `vX.Y.Z` and a GitHub Release with the notes.
 
@@ -139,7 +150,7 @@ The version in `package.json` stays `0.0.0-development` in git. semantic-release
 
 npm lets you remove a version only in rare cases, and a version number can never be used again. So publish a new version instead.
 
-- Fix it or revert it in a pull request titled `fix: ...`, eg `fix: revert "feat: add --every"`. Do not keep the default GitHub title `Revert "..."`: it gives no release, and the title check fails. After the merge, CI publishes a new patch in a few minutes.
+- Fix it or revert it in a pull request titled `fix(cli): ...`, eg `fix(cli): revert "feat(cli): add --every"`. Do not keep the default GitHub title `Revert "..."`: it gives no release, and the title check fails. After the merge, CI publishes a new patch in a few minutes.
 - If users must stop getting the bad version right now, point `latest` back to the last good version by hand (needs your npm login): `npm dist-tag add @mdless/cli@<good version> latest`. `npx @mdless/cli@latest` then runs that version. The next release moves `latest` forward again.
 
 ## Commands

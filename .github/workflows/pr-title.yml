@@ -1,7 +1,8 @@
 # The pull-request title becomes the commit message after a squash merge, and
 # semantic-release reads that message to pick the next version
 # (see publish.yml). A title that does not follow conventional commits gives
-# no release, and nothing warns about it. This check fails instead.
+# no release, and nothing warns about it. This check fails instead. It also
+# requires a scope from a short list, eg "feat(cli): ...".
 name: PR title
 
 on:
