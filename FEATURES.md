@@ -70,4 +70,5 @@ The desktop app is in development and not released yet.
 - Clicking a task opens its read-only implementation plan inside mdless (with embedded images), where you can follow progress, change its stage, or ask the planner agent to regenerate it.
 - Tasks in the `Plan` stage with a ready plan show a `Launch` button (both in the list and inside the task view) that creates an isolated git worktree in `~/.mdless/worktrees/`, runs an autonomous Claude build agent end-to-end, checks off steps live, opens a pull request by default, and moves the task to `Review`.
 - Inside a task view, a collapsed-by-default `Agent activity` drawer lets you inspect what the agent did or is doing live whenever you want, without cluttering the normal view.
+- Clicking a PR pill opens the PR description right inside mdless (use `⌘+click` / `Ctrl+click` to open it in your browser).
 - When a plan file changes, the page updates on its own.

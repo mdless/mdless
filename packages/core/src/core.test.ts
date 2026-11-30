@@ -12,6 +12,7 @@ import {
   mergeGeneratedPlan,
   parsePlan,
   readPlanAsset,
+  sanitizePlanTitle,
   togglePlanTask,
   updatePlanFrontMatter,
   updatePlanStatus,
@@ -205,6 +206,13 @@ describe("plans", () => {
     expect(parsed.worktree).toBe("/tmp/wt/demo");
     expect(parsed.pr).toBe("https://github.com/mdless/mdless/pull/12");
     expect(parsePlan(updatePlanTitle(raw, "Theme switcher UI")).title).toBe("Theme switcher UI");
+    expect(sanitizePlanTitle("- Permitir scroll na view do plano")).toBe("Permitir scroll na view do plano");
+    expect(sanitizePlanTitle("**Título:** `Adicionar modo escuro.`")).toBe("Adicionar modo escuro");
+    expect(sanitizePlanTitle("Aqui está o título:\n1. Corrigir scroll do plano")).toBe("Corrigir scroll do plano");
+    // Word-boundary truncation: never chops mid-word.
+    expect(sanitizePlanTitle("Um título muito longo que passa bastante do limite definido para testar o corte", 40)).toBe(
+      "Um título muito longo que passa",
+    );
     const flipped = togglePlanTask(raw, 0);
     expect(flipped).toContain("- [x] First");
     expect(flipped).toContain("- [x] Second");

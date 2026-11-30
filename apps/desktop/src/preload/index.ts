@@ -13,6 +13,7 @@ const api: MdlessApi = {
   replan: (file) => ipcRenderer.invoke("mdless:replan", file),
   launchBuild: (file) => ipcRenderer.invoke("mdless:launchBuild", file),
   readAgentLog: (file) => ipcRenderer.invoke("mdless:readAgentLog", file),
+  readPr: (url) => ipcRenderer.invoke("mdless:readPr", url),
   openExternal: (url) => ipcRenderer.invoke("mdless:openExternal", url),
   listPlanning: () => ipcRenderer.invoke("mdless:listPlanning"),
   readPlan: (file) => ipcRenderer.invoke("mdless:readPlan", file),

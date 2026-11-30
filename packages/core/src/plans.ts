@@ -182,8 +182,10 @@ export function mergeGeneratedPlan(existingRaw: string, generatedMarkdown: strin
   body = parseFrontMatter(body).body.trim();
 
   if (!/^#\s+/m.test(body)) {
-    const fallbackTitle = parsePlan(existingRaw).title;
+    const fallbackTitle = sanitizePlanTitle(parsePlan(existingRaw).title) ?? parsePlan(existingRaw).title;
     body = `# ${fallbackTitle}\n\n${body}`;
+  } else {
+    body = body.replace(/^#\s+(.+)$/m, (_m, rawTitle: string) => `# ${sanitizePlanTitle(rawTitle) ?? rawTitle.trim()}`);
   }
 
   const missingImages = existingImages.filter((img) => !body.includes(`(${img.path})`));
@@ -231,9 +233,50 @@ export function updatePlanFrontMatter(content: string, patch: Record<string, str
   return `---\n${fm}\n---${rest}`;
 }
 
+// Cleans an LLM-generated task title: strips markdown prefixes (headings,
+// bullets, numbering, bold, quotes, "Title:" labels), collapses whitespace,
+// and truncates at a word boundary without chopping mid-word.
+export function sanitizePlanTitle(raw: string, maxLength = 80): string | null {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return null;
+
+  // Skip an introductory label line like "Title:" or "Aqui está o título:" if followed by the actual title.
+  let line = lines[0];
+  if (lines.length > 1 && /:\s*$/.test(line)) line = lines[1];
+
+  // Repeatedly strip leading markdown / label noise (e.g. "# - **Title:** ...").
+  let prev = "";
+  while (line !== prev) {
+    prev = line;
+    line = line
+      .replace(/^#+\s+/, "")
+      .replace(/^[-*•–—]\s+/, "")
+      .replace(/^\d+[.)]\s+/, "")
+      .replace(/^\*{0,2}(?:title|t[ií]tulo|task|tarefa)\*{0,2}\s*:\s*\*{0,2}/i, "")
+      .replace(/^(\*\*|__|[*_`"'“”‘’]+)(.+?)\1$/, "$2")
+      .trim();
+  }
+
+  line = line
+    .replace(/^["'`“”‘’]+|["'`“”‘’]+$/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/[.!?:;]+$/, "")
+    .trim();
+
+  if (!line) return null;
+  if (line.length <= maxLength) return line;
+
+  const slice = line.slice(0, maxLength);
+  const lastSpace = slice.lastIndexOf(" ");
+  return (lastSpace > maxLength * 0.5 ? slice.slice(0, lastSpace) : slice).trim();
+}
+
 // Updates (or inserts) the first "# " heading (title) in a plan file.
 export function updatePlanTitle(content: string, title: string): string {
-  const clean = title.replace(/^#+\s*/, "").replace(/^["'`]|["'`]$/g, "").trim();
+  const clean = sanitizePlanTitle(title);
   if (!clean) return content;
   const { body } = parseFrontMatter(content);
   const offset = content.length - body.length;

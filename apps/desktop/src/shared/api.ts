@@ -15,6 +15,13 @@ export type PlanningStatus = {
   startedAt: number;
 };
 
+export type PrDetails = {
+  title: string;
+  body: string;
+  state: string;
+  url: string;
+};
+
 // What the main process offers to the window, through the preload script.
 export type MdlessApi = {
   platform: string;
@@ -28,6 +35,7 @@ export type MdlessApi = {
   replan: (file: string) => Promise<void>;
   launchBuild: (file: string) => Promise<void>;
   readAgentLog: (file: string) => Promise<AgentLogEntry[]>;
+  readPr: (url: string) => Promise<PrDetails>;
   openExternal: (url: string) => Promise<void>;
   listPlanning: () => Promise<Record<string, PlanningStatus>>;
   readPlan: (file: string) => Promise<string>;

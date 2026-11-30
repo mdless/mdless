@@ -19,7 +19,7 @@ import { watch, type FSWatcher } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import icon from "../../resources/icon.png?asset";
-import { getPlanningSnapshot, onPlanningChange, readAgentLog, runBuilder, runPlanner } from "./planner";
+import { getPlanningSnapshot, onPlanningChange, readAgentLog, readPrDetails, runBuilder, runPlanner } from "./planner";
 
 function assertInsideHome(file: string): string {
   const home = resolve(mdlessHome());
@@ -108,6 +108,7 @@ ipcMain.handle("mdless:launchBuild", async (_event, file: string) => {
   });
 });
 ipcMain.handle("mdless:readAgentLog", (_event, file: string) => readAgentLog(assertInsideHome(file)));
+ipcMain.handle("mdless:readPr", (_event, url: string) => readPrDetails(url));
 ipcMain.handle("mdless:openExternal", async (_event, url: string) => {
   if (!/^https?:\/\//i.test(url)) throw new Error("Refused non-http URL");
   await shell.openExternal(url);

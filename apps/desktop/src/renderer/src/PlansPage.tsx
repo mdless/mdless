@@ -9,9 +9,10 @@ type Props = {
   plans: Plan[];
   planning: Record<string, PlanningStatus>;
   onOpenPlan: (plan: Plan) => void;
+  onOpenPr: (url: string) => void;
 };
 
-export function PlansPage({ projects, project, plans, planning, onOpenPlan }: Props) {
+export function PlansPage({ projects, project, plans, planning, onOpenPlan, onOpenPr }: Props) {
   const [collapsed, setCollapsed] = useState<Set<Status>>(new Set(["done"]));
   const [creating, setCreating] = useState(false);
   const names = new Map<string, string>([
@@ -64,6 +65,7 @@ export function PlansPage({ projects, project, plans, planning, onOpenPlan }: Pr
                       projectName={project ? null : (names.get(plan.project) ?? plan.project)}
                       color={plan.project === NO_PROJECT_SLUG ? "#71717a" : projectColor(plan.project, slugs)}
                       onOpen={() => onOpenPlan(plan)}
+                      onOpenPr={onOpenPr}
                     />
                   ))}
               </section>
@@ -95,12 +97,14 @@ function TaskRow({
   projectName,
   color,
   onOpen,
+  onOpenPr,
 }: {
   plan: Plan;
   planningState: PlanningStatus | null;
   projectName: string | null;
   color: string;
   onOpen: () => void;
+  onOpenPr: (url: string) => void;
 }) {
   const isRunning = planningState?.status === "running";
   const isBuilding = isRunning && planningState.kind === "build";
@@ -145,11 +149,12 @@ function TaskRow({
             className="pill pill-link"
             onClick={(e) => {
               e.stopPropagation();
-              void window.mdless.openExternal(plan.pr!);
+              if (e.metaKey || e.ctrlKey) void window.mdless.openExternal(plan.pr!);
+              else onOpenPr(plan.pr!);
             }}
-            title={plan.pr}
+            title={`View PR description (${window.mdless.platform === "darwin" ? "⌘" : "Ctrl+"}+click to open on GitHub)`}
           >
-            {prLabel(plan.pr)} ↗
+            {prLabel(plan.pr)}
           </button>
         )}
         {!isRunning && plan.phases.length > 1 && <span className="pill">{plan.phases.length} phases</span>}
@@ -166,7 +171,7 @@ function TaskRow({
               e.stopPropagation();
               void window.mdless.launchBuild(plan.file);
             }}
-            title="Launch autonomous build agent in a worktree and open a PR"
+            title="Let the agent build this task and open it for review"
           >
             Launch
           </button>

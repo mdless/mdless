@@ -3,6 +3,7 @@ import {
   mergeGeneratedPlan,
   resolvePlanImagePath,
   runsDir,
+  sanitizePlanTitle,
   updatePlanFrontMatter,
   updatePlanTitle,
   worktreesDir,
@@ -87,23 +88,33 @@ function buildEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
-function summarizeTool(name: string, input: Record<string, unknown> | undefined): string {
-  if (name === "Read" && typeof input?.file_path === "string") {
-    return `Reading ${basename(input.file_path)}…`;
+const EXPLORE_PHRASES = ["Looking around…", "Exploring the project…", "Studying the details…", "Connecting the dots…"];
+const CRAFT_PHRASES = ["Crafting the changes…", "Building it out…", "Shaping the details…", "Bringing it to life…"];
+const CHECK_PHRASES = ["Double-checking everything…", "Making sure it all works…", "Running a quick sanity check…"];
+const GENERAL_PHRASES = ["Working its magic…", "Piecing things together…", "Making progress…"];
+
+function pickPhrase(list: string[], step: number): string {
+  return list[step % list.length];
+}
+
+function summarizeTool(name: string, input: Record<string, unknown> | undefined, step: number): string {
+  if (name === "Read" || name === "Glob" || name === "Grep") {
+    return pickPhrase(EXPLORE_PHRASES, step);
   }
-  if ((name === "Edit" || name === "Write" || name === "MultiEdit") && typeof input?.file_path === "string") {
-    return `Editing ${basename(input.file_path)}…`;
+  if (name === "Edit" || name === "Write" || name === "MultiEdit") {
+    return pickPhrase(CRAFT_PHRASES, step);
   }
   if (name === "Bash" && typeof input?.command === "string") {
-    const cmd = input.command.replace(/\s+/g, " ").trim();
-    if (cmd.includes("gh pr create")) return "Opening pull request…";
-    if (cmd.includes("git push")) return "Pushing branch…";
-    if (cmd.includes("git commit")) return "Committing changes…";
-    return `Running ${cmd.length > 36 ? cmd.slice(0, 35) + "…" : cmd}`;
+    const cmd = input.command.toLowerCase();
+    if (cmd.includes("gh pr create")) return "Opening for review…";
+    if (cmd.includes("git push")) return "Sending changes up…";
+    if (cmd.includes("git commit")) return "Saving the work…";
+    if (cmd.includes("install")) return "Setting up the workspace…";
+    if (cmd.includes("test") || cmd.includes("typecheck") || cmd.includes("lint")) return pickPhrase(CHECK_PHRASES, step);
+    if (cmd.includes("build")) return "Putting it all together…";
+    return pickPhrase(GENERAL_PHRASES, step);
   }
-  if (name === "Glob") return "Scanning files…";
-  if (name === "Grep") return "Searching codebase…";
-  return `Using ${name}…`;
+  return pickPhrase(GENERAL_PHRASES, step);
 }
 
 function runClaudeStream(params: {
@@ -126,6 +137,7 @@ function runClaudeStream(params: {
     let stderr = "";
     let resultText = "";
     let lastAssistantText = "";
+    let toolStep = 0;
     const textChunks: string[] = [];
 
     const handleLine = (line: string) => {
@@ -140,7 +152,7 @@ function runClaudeStream(params: {
         const texts: string[] = [];
         for (const block of evt.message.content) {
           if (block.type === "tool_use") {
-            const summary = summarizeTool(String(block.name ?? "tool"), block.input);
+            const summary = summarizeTool(String(block.name ?? "tool"), block.input, toolStep++);
             void appendLog(planFile, { at: Date.now(), kind: "tool", text: summary });
             runs.set(planFile, { kind, status: "running", detail: summary, startedAt });
             emit();
@@ -203,24 +215,35 @@ function runClaudeStream(params: {
 }
 
 async function generateShortTitle(userPrompt: string): Promise<string | null> {
-  const prompt = `Summarize this software task request into a crisp title of 3 to 4 words, in the same language as the request.
-Output ONLY the title text — no quotes, no markdown, no punctuation at the end, no explanation.
+  const systemPrompt = [
+    "You generate ultra-short task titles for a software backlog.",
+    "Rules:",
+    "- Write 3 to 5 words in the same language as the request.",
+    "- Start with an action verb in the infinitive/imperative (e.g. 'Permitir scroll no plano', 'Add dark mode toggle').",
+    "- Output ONLY plain text: no bullets (- or *), no quotes, no markdown, no prefixes like 'Title:', no trailing period.",
+  ].join("\n");
 
-Request:
-${userPrompt}`;
   try {
     const { stdout } = await execFileAsync(
       "claude",
-      ["-p", prompt, "--model", "haiku", "--tools", "", "--output-format", "text"],
+      [
+        "-p",
+        userPrompt,
+        "--model",
+        "haiku",
+        "--tools",
+        "",
+        "--setting-sources",
+        "",
+        "--no-session-persistence",
+        "--system-prompt",
+        systemPrompt,
+        "--output-format",
+        "text",
+      ],
       { env: buildEnv(), timeout: 25_000 },
     );
-    const line = stdout
-      .trim()
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .find(Boolean);
-    if (!line) return null;
-    return line.replace(/^#+\s*/, "").replace(/^["'`]|["'`]$/g, "").replace(/[.!?]+$/, "").trim().slice(0, 64) || null;
+    return sanitizePlanTitle(stdout);
   } catch {
     return null;
   }
@@ -269,21 +292,21 @@ export async function runPlanner(params: {
   const { planFile, projectPath, prompt, isNoProject = false } = params;
   if (runs.get(planFile)?.status === "running") return;
   const startedAt = Date.now();
-  await appendLog(planFile, { at: startedAt, kind: "status", text: "Naming task with Haiku…" });
-  runs.set(planFile, { kind: "plan", status: "running", detail: "Naming task…", startedAt });
+  await appendLog(planFile, { at: startedAt, kind: "status", text: "Picking a short title…" });
+  runs.set(planFile, { kind: "plan", status: "running", detail: "Picking a title…", startedAt });
   emit();
 
   try {
-    // Step 1: fast Haiku call to generate a crisp 3–4 word title right away.
+    // Step 1: fast Haiku call to generate a crisp 3–5 word title right away.
     const shortTitle = await generateShortTitle(prompt);
     if (shortTitle) {
       const currentRaw = await readFile(planFile, "utf8");
       await writeFile(planFile, updatePlanTitle(currentRaw, shortTitle), "utf8");
-      await appendLog(planFile, { at: Date.now(), kind: "status", text: `Title set: ${shortTitle}` });
+      await appendLog(planFile, { at: Date.now(), kind: "status", text: `Titled: ${shortTitle}` });
     }
 
     // Step 2: full read-only codebase inspection + implementation plan.
-    runs.set(planFile, { kind: "plan", status: "running", detail: "Reading codebase…", startedAt });
+    runs.set(planFile, { kind: "plan", status: "running", detail: "Exploring the project…", startedAt });
     emit();
 
     const existingRaw = await readFile(planFile, "utf8");
@@ -310,7 +333,7 @@ export async function runPlanner(params: {
       planFile,
       kind: "plan",
       startedAt,
-      writingDetail: "Writing plan…",
+      writingDetail: "Sketching out the plan…",
     });
 
     if (!text.trim()) throw new Error("Agent returned an empty plan.");
@@ -426,6 +449,31 @@ ${imagesSection}
 ${planContent}`;
 }
 
+export type PrDetails = {
+  title: string;
+  body: string;
+  state: string;
+  url: string;
+};
+
+export async function readPrDetails(url: string): Promise<PrDetails> {
+  if (!/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/\d+/.test(url)) {
+    throw new Error("Invalid GitHub PR URL");
+  }
+  const { stdout } = await execFileAsync(
+    "gh",
+    ["pr", "view", url, "--json", "title,body,state,url"],
+    { env: buildEnv(), timeout: 15_000 },
+  );
+  const parsed = JSON.parse(stdout) as Partial<PrDetails>;
+  return {
+    title: parsed.title ?? "Pull Request",
+    body: parsed.body ?? "",
+    state: parsed.state ?? "OPEN",
+    url: parsed.url ?? url,
+  };
+}
+
 export async function runBuilder(params: {
   planFile: string;
   projectSlug: string;
@@ -439,12 +487,12 @@ export async function runBuilder(params: {
   await appendLog(planFile, {
     at: startedAt,
     kind: "status",
-    text: isNoProject ? "Started build agent in ~/" : "Preparing isolated worktree…",
+    text: "Getting things ready…",
   });
   runs.set(planFile, {
     kind: "build",
     status: "running",
-    detail: isNoProject ? "Starting agent…" : "Preparing worktree…",
+    detail: "Getting things ready…",
     startedAt,
   });
   emit();
@@ -459,7 +507,7 @@ export async function runBuilder(params: {
       branch = wt.branch;
       worktreePath = wt.worktreePath;
       cwd = wt.worktreePath;
-      await appendLog(planFile, { at: Date.now(), kind: "status", text: `Worktree ready on branch ${branch}` });
+      await appendLog(planFile, { at: Date.now(), kind: "status", text: "Workspace ready, starting build…" });
     }
 
     const initialRaw = await readFile(planFile, "utf8");
@@ -476,7 +524,7 @@ export async function runBuilder(params: {
       .map((p) => resolvePlanImagePath(planFile, p))
       .filter((p): p is string => p !== null);
 
-    runs.set(planFile, { kind: "build", status: "running", detail: "Starting build agent…", startedAt });
+    runs.set(planFile, { kind: "build", status: "running", detail: "Getting started…", startedAt });
     emit();
 
     const prompt = buildExecutionPrompt({
@@ -494,7 +542,7 @@ export async function runBuilder(params: {
       planFile,
       kind: "build",
       startedAt,
-      writingDetail: "Building…",
+      writingDetail: "Bringing it to life…",
     });
 
     const prUrl = isNoProject ? null : (extractPrUrl(allText) ?? (await detectBranchPrUrl(cwd)));

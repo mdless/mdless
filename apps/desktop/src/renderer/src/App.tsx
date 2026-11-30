@@ -4,6 +4,7 @@ import { NO_PROJECT, NO_PROJECT_SLUG } from "./format";
 import { Onboarding } from "./Onboarding";
 import { PlansPage } from "./PlansPage";
 import { PlanView } from "./PlanView";
+import { PrView } from "./PrView";
 import { Sidebar } from "./Sidebar";
 
 export function App() {
@@ -12,6 +13,7 @@ export function App() {
   const [planning, setPlanning] = useState<Record<string, PlanningStatus>>({});
   const [selected, setSelected] = useState<string | null>(null);
   const [openPlanFile, setOpenPlanFile] = useState<string | null>(null);
+  const [openPrUrl, setOpenPrUrl] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
 
   const reload = useCallback(async () => {
@@ -54,6 +56,7 @@ export function App() {
     await window.mdless.removeProject(slug);
     if (selected === slug) setSelected(null);
     setOpenPlanFile(null);
+    setOpenPrUrl(null);
     await reload();
   };
 
@@ -76,16 +79,20 @@ export function App() {
         onSelect={(slug) => {
           setSelected(slug);
           setOpenPlanFile(null);
+          setOpenPrUrl(null);
         }}
         onAdd={() => setAdding(true)}
         onRemove={remove}
       />
-      {openPlan ? (
+      {openPrUrl ? (
+        <PrView url={openPrUrl} backLabel={openPlan ? openPlan.title : "Tasks"} onBack={() => setOpenPrUrl(null)} />
+      ) : openPlan ? (
         <PlanView
           plan={openPlan}
           project={openPlanProject}
           slugs={slugs}
           planningState={planning[openPlan.file] ?? null}
+          onOpenPr={(url) => setOpenPrUrl(url)}
           onBack={() => setOpenPlanFile(null)}
         />
       ) : (
@@ -95,6 +102,7 @@ export function App() {
           plans={project ? plans.filter((p) => p.project === project.slug) : plans}
           planning={planning}
           onOpenPlan={(plan) => setOpenPlanFile(plan.file)}
+          onOpenPr={(url) => setOpenPrUrl(url)}
         />
       )}
     </div>
