@@ -32,9 +32,10 @@ The local file system is the source of truth. The app has no server and no datab
 - `~/.mdless/assets/<checksum>.<ext>`: generic content-addressed blob store (like Active Storage) referenced via `asset://<key>` from any entity.
 - `~/.mdless/worktrees/<project>/<task>`: isolated git worktrees created only when launching a build agent (never during planning).
 - `~/.mdless/runs/<project>/<task>.jsonl`: append-only agent activity log shown in a collapsed drawer inside the task view.
-- `~/.mdless/settings.json`: app-wide preferences, today only `theme` (`system`, `light` or `dark`). Missing or broken file means `{ "theme": "system" }`. The main process sets `nativeTheme.themeSource`, and `styles.css` follows `prefers-color-scheme`.
+- `~/.mdless/settings.json`: app-wide preferences, today only `theme` (`light` or `dark`). Missing or broken file means `{ "theme": "light" }`. The main process sets `nativeTheme.themeSource`, and `styles.css` follows `prefers-color-scheme`.
 - `MDLESS_HOME` replaces `~/.mdless`, for tests and demos.
 - `MDLESS_CLAUDE` replaces the `claude` command that agents run, for tests.
+- `MDLESS_HEADLESS=1` keeps the window hidden and out of the Dock, for tests.
 
 A plan is a Markdown file. The first `#` heading is the title, each `##` heading starts a phase, and each `- [ ]` or `- [x]` line is a task. The front matter holds `status` (`backlog`, `plan`, `build`, `review`, `shipping` or `done`) and `source` (where the request came from). The app watches `~/.mdless` and updates when a file changes.
 
@@ -44,6 +45,7 @@ The window never reads files itself. It calls the main process through `window.m
 
 `bun run e2e` builds the app and runs the tests in `apps/desktop/e2e/` with Playwright. Each test starts the real app in Electron and uses it like a user.
 
+- Tests run headless: the window stays hidden and never takes focus, so you can keep working.
 - Each test gets its own temp folder: `HOME`, `MDLESS_HOME` and a log of the agent calls. Your files and `~/.mdless` are never touched.
 - `MDLESS_CLAUDE` points to `e2e/fake-claude.sh`, which answers right away with a fixed plan. The tests spend no tokens. The setup refuses to start the app without it.
 - Seed projects and plans with the `sandbox` fixture in `e2e/fixtures.ts`, then call `launch()`.

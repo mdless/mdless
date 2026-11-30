@@ -2,13 +2,13 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { mdlessHome } from "./home.ts";
 
-export type Theme = "system" | "light" | "dark";
+export type Theme = "light" | "dark";
 
-export const THEMES: readonly Theme[] = ["system", "light", "dark"];
+export const THEMES: readonly Theme[] = ["light", "dark"];
 
 export type Settings = { theme: Theme };
 
-const DEFAULT_SETTINGS: Settings = { theme: "system" };
+const DEFAULT_SETTINGS: Settings = { theme: "light" };
 
 export function isTheme(value: unknown): value is Theme {
   return typeof value === "string" && (THEMES as readonly string[]).includes(value);

@@ -90,6 +90,8 @@ export const test = base.extend<Fixtures>({
         MDLESS_HOME: sandbox.mdless,
         MDLESS_CLAUDE: FAKE_CLAUDE,
         FAKE_CLAUDE_LOG: sandbox.claudeLog,
+        // No window on screen and no Dock icon, so you can keep working.
+        MDLESS_HEADLESS: "1",
       });
       assertSandboxed(env, sandbox.root);
 

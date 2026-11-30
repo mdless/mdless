@@ -15,7 +15,7 @@ export function App() {
   const [openPlanFile, setOpenPlanFile] = useState<string | null>(null);
   const [openPrUrl, setOpenPrUrl] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [theme, setTheme] = useState<Theme>("system");
+  const [theme, setTheme] = useState<Theme>("light");
 
   const reload = useCallback(async () => {
     const [nextProjects, nextPlans, nextPlanning] = await Promise.all([

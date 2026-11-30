@@ -43,13 +43,16 @@ function assertInsideHome(file: string): string {
 }
 
 let window: BrowserWindow | null = null;
-let theme: Theme = "system";
+let theme: Theme = "light";
 
 // Matches --canvas in styles.css, so the window does not flash before the page paints.
 function windowBackground(): string {
   return nativeTheme.shouldUseDarkColors ? "#18181b" : "#ffffff";
 }
 let watcher: FSWatcher | null = null;
+
+// Set by the e2e tests: the window stays hidden and never takes focus.
+const headless = process.env.MDLESS_HEADLESS === "1";
 
 function createWindow() {
   window = new BrowserWindow({
@@ -62,7 +65,13 @@ function createWindow() {
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
     autoHideMenuBar: true,
     icon,
-    webPreferences: { preload: join(__dirname, "../preload/index.js"), sandbox: false },
+    show: !headless,
+    webPreferences: {
+      preload: join(__dirname, "../preload/index.js"),
+      sandbox: false,
+      // A hidden window must keep painting, for screenshots.
+      backgroundThrottling: !headless,
+    },
   });
   window.on("closed", () => (window = null));
 
@@ -163,11 +172,14 @@ ipcMain.handle("mdless:openFile", async (_event, file: string) => {
 app.whenReady().then(async () => {
   // In development the app runs inside the Electron binary, so the Dock shows
   // the Electron icon unless we set ours.
-  if (process.platform === "darwin") app.dock?.setIcon(icon);
+  if (process.platform === "darwin") {
+    if (headless) app.dock?.hide();
+    else app.dock?.setIcon(icon);
+  }
   onPlanningChange((snapshot) => window?.webContents.send("mdless:planning", snapshot));
   theme = (await readSettings()).theme;
   nativeTheme.themeSource = theme;
-  // With "system", follow the OS when it switches between light and dark.
+  // Repaint the window background after each switch.
   nativeTheme.on("updated", () => window?.setBackgroundColor(windowBackground()));
   await watchHome();
   createWindow();
