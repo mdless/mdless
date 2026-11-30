@@ -2,10 +2,13 @@ import { test as base, _electron as electron, type ElectronApplication, type Pag
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 
 const APP_DIR = resolve(__dirname, "..");
 const FAKE_CLAUDE = join(__dirname, "fake-claude.sh");
+// One screenshot per test, taken at its end, for the evidence of a PR.
+// Git ignores .mdless-evidence/. global-setup.ts empties it before each run.
+export const SCREENSHOTS_DIR = resolve(APP_DIR, "../../.mdless-evidence/e2e");
 
 // One sandbox per test. The app sees `home` as the home folder and `mdless`
 // as ~/.mdless, so a test never touches your real files.
@@ -75,7 +78,7 @@ export const test = base.extend<Fixtures>({
     await rm(root, { recursive: true, force: true });
   },
 
-  launch: async ({ sandbox }, use) => {
+  launch: async ({ sandbox }, use, testInfo) => {
     let app: ElectronApplication | undefined;
     await use(async () => {
       const env: Record<string, string> = {};
@@ -100,7 +103,11 @@ export const test = base.extend<Fixtures>({
       await window.waitForLoadState("domcontentloaded");
       return window;
     });
-    await app?.close();
+    if (app) {
+      const name = `${basename(testInfo.file, ".e2e.ts")}--${testInfo.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png`;
+      await (await app.firstWindow()).screenshot({ path: join(SCREENSHOTS_DIR, name) }).catch(() => {});
+      await app.close();
+    }
   },
 });
 

@@ -48,8 +48,18 @@ The window never reads files itself. It calls the main process through `window.m
 - `MDLESS_CLAUDE` points to `e2e/fake-claude.sh`, which answers right away with a fixed plan. The tests spend no tokens. The setup refuses to start the app without it.
 - Seed projects and plans with the `sandbox` fixture in `e2e/fixtures.ts`, then call `launch()`.
 - Name test files `*.e2e.ts`, so `bun test` skips them.
-- CI runs them on Linux, with `xvfb-run` as the screen. On failure, it uploads the Playwright report.
+- Each test saves a screenshot of the app at its end, in `.mdless-evidence/e2e/` (ignored by git).
+- CI runs them on Linux, with `xvfb-run` as the screen. It uploads the screenshots, and the Playwright report on failure.
 - Add a test when you add or change a flow in the app.
+
+### Pull requests
+
+Every PR that changes the desktop app shows the e2e screenshots of the flows it touches:
+
+- Run `bun run e2e`, then `mdless evidence publish .mdless-evidence/e2e/<file>.png ...` (or `node apps/cli/bin.mjs evidence publish ...`).
+- Paste the printed `![alt](url)` lines in a `## Evidence` section of the PR body, with one short caption each.
+- No test covers the change yet? Add one first, so the screenshot comes from it.
+- Also add a `## Checks` section with the results of typecheck, test, build and e2e.
 
 ## CLI
 

@@ -6,6 +6,7 @@ export default defineConfig({
   testDir: "e2e",
   // Not *.test.ts or *.spec.ts, so `bun test` leaves these files alone.
   testMatch: "*.e2e.ts",
+  globalSetup: "./e2e/global-setup.ts",
   timeout: 30_000,
   expect: { timeout: 10_000 },
   // Each test opens its own window: one at a time keeps them stable.
