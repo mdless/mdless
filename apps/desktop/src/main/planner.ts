@@ -3,7 +3,7 @@ import {
   mergeGeneratedPlan,
   resolvePlanImagePath,
   runsDir,
-  sanitizePlanTitle,
+  cleanShortTitle,
   updatePlanFrontMatter,
   updatePlanTitle,
   worktreesDir,
@@ -216,11 +216,17 @@ function runClaudeStream(params: {
 
 async function generateShortTitle(userPrompt: string): Promise<string | null> {
   const systemPrompt = [
-    "You generate ultra-short task titles for a software backlog.",
+    "You generate short task titles for a software backlog.",
     "Rules:",
-    "- Write 3 to 5 words in the same language as the request.",
-    "- Start with an action verb in the infinitive/imperative (e.g. 'Permitir scroll no plano', 'Add dark mode toggle').",
-    "- Output ONLY plain text: no bullets (- or *), no quotes, no markdown, no prefixes like 'Title:', no trailing period.",
+    "- Write 5 to 6 words in the same language as the request.",
+    "- Start with an action verb in the imperative/infinitive form used in that language (e.g. 'Adicionar…', 'Corrigir…', 'Add…', 'Fix…').",
+    "- The title is an action, not a topic or a noun phrase.",
+    "- Output ONLY plain text: no bullets (- or *), no quotes, no markdown, no prefixes like 'Title:', no ending punctuation.",
+    "Examples:",
+    "- Good: Adicionar botão de arquivar tasks",
+    "- Bad: Botão de arquivar",
+    "- Good: Fix scroll in the plan view",
+    "- Bad: Plan view scroll issue",
   ].join("\n");
 
   try {
@@ -235,6 +241,7 @@ async function generateShortTitle(userPrompt: string): Promise<string | null> {
         "",
         "--setting-sources",
         "",
+        "--strict-mcp-config",
         "--no-session-persistence",
         "--system-prompt",
         systemPrompt,
@@ -243,7 +250,7 @@ async function generateShortTitle(userPrompt: string): Promise<string | null> {
       ],
       { env: buildEnv(), timeout: 25_000 },
     );
-    return sanitizePlanTitle(stdout);
+    return cleanShortTitle(stdout);
   } catch {
     return null;
   }
@@ -267,7 +274,7 @@ function buildPlannerPrompt(
 
   const titleRule = shortTitle
     ? `- Line 1 MUST be \`# ${shortTitle}\` (keep this exact short title).`
-    : `- Line 1 MUST be a short, crisp \`# Title\` of 3 to 4 words written in the same language as the user's request.`;
+    : `- Line 1 MUST be a short, crisp \`# Title\` of 5 to 6 words that starts with an action verb (imperative/infinitive), written in the same language as the user's request.`;
 
   return `You are writing an implementation plan for mdless from a user's initial request.
 
@@ -297,7 +304,7 @@ export async function runPlanner(params: {
   emit();
 
   try {
-    // Step 1: fast Haiku call to generate a crisp 3–5 word title right away.
+    // Step 1: fast Haiku call to generate a 5–6 word title (starting with a verb) right away.
     const shortTitle = await generateShortTitle(prompt);
     if (shortTitle) {
       const currentRaw = await readFile(planFile, "utf8");

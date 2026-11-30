@@ -274,6 +274,14 @@ export function sanitizePlanTitle(raw: string, maxLength = 80): string | null {
   return (lastSpace > maxLength * 0.5 ? slice.slice(0, lastSpace) : slice).trim();
 }
 
+// Cleans the short task title from the fast title model: same cleanup as
+// sanitizePlanTitle, capped at 6 words, cut on a word boundary.
+export function cleanShortTitle(raw: string, maxWords = 6): string | null {
+  const clean = sanitizePlanTitle(raw);
+  if (!clean) return null;
+  return clean.split(" ").slice(0, maxWords).join(" ").replace(/[.,!?:;]+$/, "") || null;
+}
+
 // Updates (or inserts) the first "# " heading (title) in a plan file.
 export function updatePlanTitle(content: string, title: string): string {
   const clean = sanitizePlanTitle(title);
