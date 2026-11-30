@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
+// A line of the plan the user wants to comment on.
+export type CommentTarget = {
+  // 1-based line number in the Markdown given to MarkdownDoc.
+  lineNumber: number;
+  // The Markdown of that line, as written.
+  line: string;
+  // The text of the line, as shown.
+  text: string;
+};
+
 export function renderInline(text: string): ReactNode[] {
   const parts: ReactNode[] = [];
   const regex = /(`[^`]+`|\*\*[^*]+\*\*)/g;
@@ -17,15 +27,17 @@ export function renderInline(text: string): ReactNode[] {
   return parts;
 }
 
+// `line` is the 1-based source line of one-line blocks, and `source` its Markdown.
+type LineRef = { line: number; source: string };
 type Block =
-  | { kind: "h1"; text: string }
-  | { kind: "h2"; text: string }
-  | { kind: "h3"; text: string }
-  | { kind: "task"; text: string; done: boolean }
-  | { kind: "bullet"; text: string; indent: boolean }
-  | { kind: "image"; alt: string; src: string }
+  | ({ kind: "h1"; text: string } & LineRef)
+  | ({ kind: "h2"; text: string } & LineRef)
+  | ({ kind: "h3"; text: string } & LineRef)
+  | ({ kind: "task"; text: string; done: boolean } & LineRef)
+  | ({ kind: "bullet"; text: string; indent: boolean } & LineRef)
+  | ({ kind: "image"; alt: string; src: string } & LineRef)
   | { kind: "code"; text: string }
-  | { kind: "p"; text: string };
+  | ({ kind: "p"; text: string } & LineRef);
 
 function parseBlocks(body: string): Block[] {
   const lines = body.split(/\r?\n/);
@@ -33,7 +45,8 @@ function parseBlocks(body: string): Block[] {
   let inCode = false;
   let codeLines: string[] = [];
 
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
+    const ref: LineRef = { line: index + 1, source: line.trim() };
     if (line.trim().startsWith("```")) {
       if (inCode) {
         blocks.push({ kind: "code", text: codeLines.join("\n") });
@@ -54,35 +67,35 @@ function parseBlocks(body: string): Block[] {
 
     const img = trimmed.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
     if (img) {
-      blocks.push({ kind: "image", alt: img[1], src: img[2] });
+      blocks.push({ kind: "image", alt: img[1], src: img[2], ...ref });
       continue;
     }
     const h1 = line.match(/^#\s+(.+?)\s*$/);
     if (h1) {
-      blocks.push({ kind: "h1", text: h1[1] });
+      blocks.push({ kind: "h1", text: h1[1], ...ref });
       continue;
     }
     const h2 = line.match(/^##\s+(.+?)\s*$/);
     if (h2) {
-      blocks.push({ kind: "h2", text: h2[1] });
+      blocks.push({ kind: "h2", text: h2[1], ...ref });
       continue;
     }
     const h3 = line.match(/^###\s+(.+?)\s*$/);
     if (h3) {
-      blocks.push({ kind: "h3", text: h3[1] });
+      blocks.push({ kind: "h3", text: h3[1], ...ref });
       continue;
     }
     const task = line.match(/^\s*[-*]\s+\[([ xX])\]\s*(.*)$/);
     if (task) {
-      blocks.push({ kind: "task", done: task[1] !== " ", text: task[2] });
+      blocks.push({ kind: "task", done: task[1] !== " ", text: task[2], ...ref });
       continue;
     }
     const bullet = line.match(/^(\s*)[-*]\s+(.+)$/);
     if (bullet) {
-      blocks.push({ kind: "bullet", text: bullet[2], indent: bullet[1].length >= 2 });
+      blocks.push({ kind: "bullet", text: bullet[2], indent: bullet[1].length >= 2, ...ref });
       continue;
     }
-    blocks.push({ kind: "p", text: trimmed });
+    blocks.push({ kind: "p", text: trimmed, ...ref });
   }
   if (inCode && codeLines.length > 0) blocks.push({ kind: "code", text: codeLines.join("\n") });
   return blocks;
@@ -126,45 +139,74 @@ function AssetImage({ contextFile, src, alt }: { contextFile?: string; src: stri
   );
 }
 
-export function MarkdownDoc({ markdown, contextFile }: { markdown: string; contextFile?: string }) {
+function renderBlock(block: Block, key: number, contextFile?: string): ReactNode {
+  switch (block.kind) {
+    case "h1":
+      return <h1 key={key}>{renderInline(block.text)}</h1>;
+    case "h2":
+      return <h2 key={key}>{renderInline(block.text)}</h2>;
+    case "h3":
+      return <h3 key={key}>{renderInline(block.text)}</h3>;
+    case "task":
+      return (
+        <div key={key} className={`plan-task ${block.done ? "is-done" : ""}`}>
+          <span className={`plan-check ${block.done ? "is-done" : ""}`} aria-hidden="true">
+            {block.done ? "✓" : ""}
+          </span>
+          <span>{block.text ? renderInline(block.text) : <em className="plan-empty-task">Empty step</em>}</span>
+        </div>
+      );
+    case "bullet":
+      return (
+        <div key={key} className={`plan-bullet ${block.indent ? "is-nested" : ""}`}>
+          <span>•</span>
+          <span>{renderInline(block.text)}</span>
+        </div>
+      );
+    case "image":
+      return <AssetImage key={key} contextFile={contextFile} src={block.src} alt={block.alt} />;
+    case "code":
+      return (
+        <pre key={key} className="plan-code">
+          <code>{block.text}</code>
+        </pre>
+      );
+    case "p":
+      return <p key={key}>{renderInline(block.text)}</p>;
+  }
+}
+
+// Renders a plan. With `onCommentLine`, hovering a line shows a + button on
+// its left that asks to comment on that line.
+export function MarkdownDoc({
+  markdown,
+  contextFile,
+  onCommentLine,
+}: {
+  markdown: string;
+  contextFile?: string;
+  onCommentLine?: (target: CommentTarget) => void;
+}) {
   const blocks = useMemo(() => parseBlocks(markdown), [markdown]);
   return (
     <>
       {blocks.map((block, i) => {
-        switch (block.kind) {
-          case "h1":
-            return <h1 key={i}>{renderInline(block.text)}</h1>;
-          case "h2":
-            return <h2 key={i}>{renderInline(block.text)}</h2>;
-          case "h3":
-            return <h3 key={i}>{renderInline(block.text)}</h3>;
-          case "task":
-            return (
-              <div key={i} className={`plan-task ${block.done ? "is-done" : ""}`}>
-                <span className={`plan-check ${block.done ? "is-done" : ""}`} aria-hidden="true">
-                  {block.done ? "✓" : ""}
-                </span>
-                <span>{block.text ? renderInline(block.text) : <em className="plan-empty-task">Empty step</em>}</span>
-              </div>
-            );
-          case "bullet":
-            return (
-              <div key={i} className={`plan-bullet ${block.indent ? "is-nested" : ""}`}>
-                <span>•</span>
-                <span>{renderInline(block.text)}</span>
-              </div>
-            );
-          case "image":
-            return <AssetImage key={i} contextFile={contextFile} src={block.src} alt={block.alt} />;
-          case "code":
-            return (
-              <pre key={i} className="plan-code">
-                <code>{block.text}</code>
-              </pre>
-            );
-          case "p":
-            return <p key={i}>{renderInline(block.text)}</p>;
-        }
+        if (!onCommentLine || block.kind === "code") return renderBlock(block, i, contextFile);
+        const text = block.kind === "image" ? block.alt || block.src : block.text;
+        return (
+          <div key={i} className="plan-line" data-line={block.line}>
+            <button
+              type="button"
+              className="plan-line-add"
+              aria-label={`Comment on line ${block.line}`}
+              title="Comment on this line"
+              onClick={() => onCommentLine({ lineNumber: block.line, line: block.source, text })}
+            >
+              +
+            </button>
+            {renderBlock(block, i, contextFile)}
+          </div>
+        );
       })}
     </>
   );

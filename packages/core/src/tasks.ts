@@ -3,6 +3,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { ASSET_PROTOCOL, mimeForExtension, readAsset, resolveAssetPath, saveAsset, type AssetInput } from "./assets.ts";
 import { mdlessHome, projectsDir, tasksDir } from "./home.ts";
 import { NO_PROJECT_SLUG, listProjects, slugify } from "./projects.ts";
+import { deleteThreads } from "./threads.ts";
 
 // The stages of a task, in the order of the flow. The tasks page shows one
 // group per stage, in this order.
@@ -183,6 +184,7 @@ export async function deleteTask(file: string, home = mdlessHome()): Promise<voi
   const target = resolve(file);
   if (!target.startsWith(root + sep) || !target.endsWith(".md")) throw new Error("Refused to delete a file outside the mdless plans");
   await rm(target, { force: true });
+  await deleteThreads(target, home);
 }
 
 // Extracts relative Markdown image references (e.g. "assets/foo-1.png") from a plan.

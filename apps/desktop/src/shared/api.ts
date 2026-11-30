@@ -26,7 +26,7 @@ export type {
 
 export type AgentLogEntry = {
   at: number;
-  kind: "status" | "tool" | "text" | "error";
+  kind: "status" | "tool" | "text" | "error" | "comment";
   text: string;
 };
 
@@ -35,6 +35,17 @@ export type PlanningStatus = {
   status: "running" | "error";
   detail: string;
   startedAt: number;
+  // The agent is revising the plan after a comment on one of its lines.
+  revising?: boolean;
+};
+
+// A comment on one line of a plan, for the agent.
+export type LineComment = {
+  // 1-based line number in the plan body (the file without its front matter).
+  lineNumber: number;
+  // The Markdown of that line, as written in the plan.
+  line: string;
+  comment: string;
 };
 
 export type PrDetails = {
@@ -59,6 +70,8 @@ export type MdlessApi = {
   listTasks: () => Promise<Task[]>;
   createTask: (project: string, prompt: string, images?: AssetInput[]) => Promise<string>;
   replan: (file: string) => Promise<void>;
+  // Sends the comment to the agent that wrote the plan. It revises the plan.
+  commentOnTask: (file: string, comment: LineComment) => Promise<void>;
   regenerateTitle: (file: string) => Promise<string | null>;
   launchBuild: (file: string) => Promise<void>;
   mergeTask: (file: string) => Promise<void>;

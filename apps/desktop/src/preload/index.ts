@@ -15,6 +15,7 @@ const api: MdlessApi = {
   listTasks: () => ipcRenderer.invoke("mdless:listTasks"),
   createTask: (project, prompt, images) => ipcRenderer.invoke("mdless:createTask", project, prompt, images),
   replan: (file) => ipcRenderer.invoke("mdless:replan", file),
+  commentOnTask: (file, comment) => ipcRenderer.invoke("mdless:commentOnTask", file, comment),
   regenerateTitle: (file) => ipcRenderer.invoke("mdless:regenerateTitle", file),
   launchBuild: (file) => ipcRenderer.invoke("mdless:launchBuild", file),
   mergeTask: (file) => ipcRenderer.invoke("mdless:mergeTask", file),
