@@ -432,6 +432,8 @@ describe("syncLocalDefaultBranch", () => {
     await mkdir(bare, { recursive: true });
     await gitCmd(bare, ["init", "--bare", "--initial-branch=main"]);
     await gitCmd(dir, ["clone", bare, repo]);
+    await gitCmd(repo, ["config", "user.name", "Test"]);
+    await gitCmd(repo, ["config", "user.email", "test@example.com"]);
     await writeFile(join(repo, "README.md"), "hello\n");
     await gitCmd(repo, ["add", "README.md"]);
     await gitCmd(repo, ["commit", "-m", "initial"]);
@@ -439,6 +441,8 @@ describe("syncLocalDefaultBranch", () => {
     await gitCmd(bare, ["symbolic-ref", "HEAD", "refs/heads/main"]);
     await gitCmd(repo, ["remote", "set-head", "origin", "main"]);
     await gitCmd(dir, ["clone", bare, other]);
+    await gitCmd(other, ["config", "user.name", "Test"]);
+    await gitCmd(other, ["config", "user.email", "test@example.com"]);
     return { bare, repo, other };
   }
 
