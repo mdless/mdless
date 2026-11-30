@@ -1,10 +1,13 @@
 import {
+  NO_PROJECT_SLUG,
   addProject,
   createPlan,
   findGitRepos,
   listPlans,
   listProjects,
   mdlessHome,
+  noProject,
+  parseFrontMatter,
   readPlanAsset,
   removeProject,
   savePlanImage,
@@ -13,8 +16,9 @@ import {
 import { BrowserWindow, app, ipcMain, shell } from "electron";
 import { watch, type FSWatcher } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import icon from "../../resources/icon.png?asset";
+import { getPlanningSnapshot, onPlanningChange, runPlanner } from "./planner";
 
 function assertInsideHome(file: string): string {
   const home = resolve(mdlessHome());
@@ -66,10 +70,29 @@ ipcMain.handle("mdless:addProjects", async (_event, paths: string[]) => {
   return added;
 });
 ipcMain.handle("mdless:removeProject", (_event, slug: string) => removeProject(slug));
+async function resolveProjectPath(slug: string): Promise<{ path: string; isNoProject: boolean }> {
+  if (slug === NO_PROJECT_SLUG) return { path: noProject().path, isNoProject: true };
+  const projects = await listProjects();
+  const found = projects.find((p) => p.slug === slug);
+  return found ? { path: found.path, isNoProject: false } : { path: noProject().path, isNoProject: true };
+}
+
 ipcMain.handle("mdless:listPlans", () => listPlans());
-ipcMain.handle("mdless:createPlan", (_event, project: string, title: string, images?: PlanImage[]) =>
-  createPlan(project, title, { images }),
-);
+ipcMain.handle("mdless:listPlanning", () => getPlanningSnapshot());
+ipcMain.handle("mdless:createPlan", async (_event, project: string, prompt: string, images?: PlanImage[]) => {
+  const file = await createPlan(project, prompt, { images, status: "plan", prompt });
+  const target = await resolveProjectPath(project);
+  void runPlanner({ planFile: file, projectPath: target.path, prompt, isNoProject: target.isNoProject });
+  return file;
+});
+ipcMain.handle("mdless:replan", async (_event, file: string) => {
+  const safe = assertInsideHome(file);
+  const raw = await readFile(safe, "utf8");
+  const { body } = parseFrontMatter(raw);
+  const projectSlug = basename(dirname(dirname(safe)));
+  const target = await resolveProjectPath(projectSlug);
+  void runPlanner({ planFile: safe, projectPath: target.path, prompt: body.trim(), isNoProject: target.isNoProject });
+});
 ipcMain.handle("mdless:readPlan", (_event, file: string) => readFile(assertInsideHome(file), "utf8"));
 ipcMain.handle("mdless:writePlan", (_event, file: string, content: string) => writeFile(assertInsideHome(file), content, "utf8"));
 ipcMain.handle("mdless:addPlanImage", (_event, file: string, image: PlanImage) => savePlanImage(assertInsideHome(file), image));
@@ -85,6 +108,7 @@ app.whenReady().then(async () => {
   // In development the app runs inside the Electron binary, so the Dock shows
   // the Electron icon unless we set ours.
   if (process.platform === "darwin") app.dock?.setIcon(icon);
+  onPlanningChange((snapshot) => window?.webContents.send("mdless:planning", snapshot));
   await watchHome();
   createWindow();
   app.on("activate", () => {

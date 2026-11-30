@@ -84,3 +84,21 @@ export function PlusIcon() {
     </svg>
   );
 }
+
+export function TerminalIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2.2" y="2.8" width="11.6" height="10.4" rx="2" />
+      <path d="M5 6.3 7.2 8 5 9.7M8.5 9.8h2.5" />
+    </svg>
+  );
+}
+
+export function SpinnerIcon() {
+  return (
+    <svg className="ring spinner" viewBox="0 0 14 14" aria-label="Planning">
+      <circle cx="7" cy="7" r="5.5" fill="none" stroke="#e4e4e7" strokeWidth="1.7" />
+      <path d="M7 1.5A5.5 5.5 0 0 1 12.5 7" fill="none" stroke="#7c3aed" strokeWidth="1.7" strokeLinecap="round" />
+    </svg>
+  );
+}

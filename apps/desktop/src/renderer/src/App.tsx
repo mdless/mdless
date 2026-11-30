@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import type { Plan, Project } from "../../shared/api";
+import type { Plan, PlanningStatus, Project } from "../../shared/api";
+import { NO_PROJECT, NO_PROJECT_SLUG } from "./format";
 import { Onboarding } from "./Onboarding";
 import { PlansPage } from "./PlansPage";
 import { PlanView } from "./PlanView";
@@ -8,19 +9,30 @@ import { Sidebar } from "./Sidebar";
 export function App() {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [plans, setPlans] = useState<Plan[]>([]);
+  const [planning, setPlanning] = useState<Record<string, PlanningStatus>>({});
   const [selected, setSelected] = useState<string | null>(null);
   const [openPlanFile, setOpenPlanFile] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
 
   const reload = useCallback(async () => {
-    const [nextProjects, nextPlans] = await Promise.all([window.mdless.listProjects(), window.mdless.listPlans()]);
+    const [nextProjects, nextPlans, nextPlanning] = await Promise.all([
+      window.mdless.listProjects(),
+      window.mdless.listPlans(),
+      window.mdless.listPlanning(),
+    ]);
     setProjects(nextProjects);
     setPlans(nextPlans);
+    setPlanning(nextPlanning);
   }, []);
 
   useEffect(() => {
     reload();
-    return window.mdless.onChange(reload);
+    const stopFiles = window.mdless.onChange(reload);
+    const stopPlanning = window.mdless.onPlanningChange(setPlanning);
+    return () => {
+      stopFiles();
+      stopPlanning();
+    };
   }, [reload]);
 
   if (projects === null) return null;
@@ -45,8 +57,14 @@ export function App() {
     await reload();
   };
 
-  const project = projects.find((p) => p.slug === selected) ?? null;
+  const project =
+    selected === NO_PROJECT_SLUG ? NO_PROJECT : (projects.find((p) => p.slug === selected) ?? null);
   const openPlan = openPlanFile ? (plans.find((p) => p.file === openPlanFile) ?? null) : null;
+  const openPlanProject = openPlan
+    ? openPlan.project === NO_PROJECT_SLUG
+      ? NO_PROJECT
+      : (projects.find((p) => p.slug === openPlan.project) ?? null)
+    : null;
   const slugs = projects.map((p) => p.slug);
 
   return (
@@ -65,8 +83,9 @@ export function App() {
       {openPlan ? (
         <PlanView
           plan={openPlan}
-          project={projects.find((p) => p.slug === openPlan.project) ?? null}
+          project={openPlanProject}
           slugs={slugs}
+          planningState={planning[openPlan.file] ?? null}
           onBack={() => setOpenPlanFile(null)}
         />
       ) : (
@@ -74,6 +93,7 @@ export function App() {
           projects={projects}
           project={project}
           plans={project ? plans.filter((p) => p.project === project.slug) : plans}
+          planning={planning}
           onOpenPlan={(plan) => setOpenPlanFile(plan.file)}
         />
       )}

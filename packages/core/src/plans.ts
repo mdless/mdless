@@ -1,7 +1,7 @@
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { mdlessHome, projectsDir } from "./home.ts";
-import { listProjects, slugify } from "./projects.ts";
+import { NO_PROJECT_SLUG, listProjects, slugify } from "./projects.ts";
 
 // The stages of a plan, in the order of the flow. The plans page shows one
 // group per stage, in this order.
@@ -74,9 +74,11 @@ export function parsePlan(text: string, fileName = "untitled.md") {
 
 export async function listPlans(home = mdlessHome()): Promise<Plan[]> {
   const projects = await listProjects(home);
+  const slugs = [...projects.map((p) => p.slug)];
+  if (!slugs.includes(NO_PROJECT_SLUG)) slugs.push(NO_PROJECT_SLUG);
   const perProject = await Promise.all(
-    projects.map(async (project) => {
-      const dir = join(projectsDir(home), project.slug, "plans");
+    slugs.map(async (projectSlug) => {
+      const dir = join(projectsDir(home), projectSlug, "plans");
       let files: string[];
       try {
         files = (await readdir(dir)).filter((file) => file.endsWith(".md"));
@@ -87,7 +89,7 @@ export async function listPlans(home = mdlessHome()): Promise<Plan[]> {
         files.map(async (name) => {
           const file = join(dir, name);
           const [text, info] = await Promise.all([readFile(file, "utf8"), stat(file)]);
-          return { ...parsePlan(text, name), file, slug: basename(name, ".md"), project: project.slug, updatedAt: info.mtimeMs };
+          return { ...parsePlan(text, name), file, slug: basename(name, ".md"), project: projectSlug, updatedAt: info.mtimeMs };
         }),
       );
     }),
@@ -104,6 +106,8 @@ export type PlanImage = {
 export type CreatePlanOptions = {
   images?: PlanImage[];
   home?: string;
+  status?: Status;
+  prompt?: string;
 };
 
 function imageExtension(mimeType: string): string {
@@ -122,16 +126,28 @@ function imageExtension(mimeType: string): string {
   }
 }
 
-// Creates an empty plan in the backlog of the project, and returns its file.
-export async function createPlan(project: string, title: string, homeOrOptions?: string | CreatePlanOptions): Promise<string> {
+function shortHeadline(text: string): string {
+  const first =
+    text
+      .trim()
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find(Boolean) ?? "Untitled task";
+  return first.length > 72 ? `${first.slice(0, 71).trimEnd()}…` : first;
+}
+
+// Creates a plan file in the project and returns its path.
+export async function createPlan(project: string, titleOrPrompt: string, homeOrOptions?: string | CreatePlanOptions): Promise<string> {
   const options = typeof homeOrOptions === "string" ? { home: homeOrOptions } : (homeOrOptions ?? {});
   const home = options.home ?? mdlessHome();
   const images = options.images ?? [];
+  const status: Status = options.status ?? "backlog";
   const dir = join(projectsDir(home), project, "plans");
   await mkdir(dir, { recursive: true });
   const existing = new Set(await readdir(dir).catch(() => [] as string[]));
-  let slug = slugify(title);
-  for (let i = 2; existing.has(`${slug}.md`); i++) slug = `${slugify(title)}-${i}`;
+  const headline = shortHeadline(titleOrPrompt);
+  let slug = slugify(headline);
+  for (let i = 2; existing.has(`${slug}.md`); i++) slug = `${slugify(headline)}-${i}`;
   const file = join(dir, `${slug}.md`);
   const today = new Date().toISOString().slice(0, 10);
 
@@ -151,12 +167,58 @@ export async function createPlan(project: string, title: string, homeOrOptions?:
     imageBlock = `\n${lines.join("\n")}\n`;
   }
 
+  const promptText = options.prompt?.trim();
+  const requestBlock = promptText ? `\n> ${promptText.replace(/\r?\n/g, "\n> ")}\n` : "";
+
   await writeFile(
     file,
-    `---\nstatus: backlog\nsource: manual\ncreated: ${today}\n---\n\n# ${title.trim()}\n${imageBlock}\n## Phase 1\n\n- [ ] \n`,
+    `---\nstatus: ${status}\nsource: manual\ncreated: ${today}\n---\n\n# ${headline}\n${requestBlock}${imageBlock}\n## Phase 1\n\n- [ ] \n`,
     { flag: "wx" },
   );
   return file;
+}
+
+// Extracts relative Markdown image references (e.g. "assets/foo-1.png") from a plan.
+export function extractPlanImages(content: string): Array<{ alt: string; path: string }> {
+  const out: Array<{ alt: string; path: string }> = [];
+  for (const match of content.matchAll(/!\[([^\]]*)\]\(([^)]+)\)/g)) {
+    out.push({ alt: match[1] || "Image", path: match[2].trim() });
+  }
+  return out;
+}
+
+// Merges an agent-generated Markdown plan into an existing plan file, preserving
+// front matter metadata (source/created) and any pasted image references.
+export function mergeGeneratedPlan(existingRaw: string, generatedMarkdown: string): string {
+  const { data } = parseFrontMatter(existingRaw);
+  const existingImages = extractPlanImages(existingRaw);
+
+  let body = generatedMarkdown.trim();
+  const fenced = body.match(/^```(?:markdown|md)?\r?\n([\s\S]*?)\r?\n```$/i);
+  if (fenced) body = fenced[1].trim();
+  body = parseFrontMatter(body).body.trim();
+
+  if (!/^#\s+/m.test(body)) {
+    const fallbackTitle = parsePlan(existingRaw).title;
+    body = `# ${fallbackTitle}\n\n${body}`;
+  }
+
+  const missingImages = existingImages.filter((img) => !body.includes(`(${img.path})`));
+  if (missingImages.length > 0) {
+    const lines = missingImages.map((img) => `![${img.alt}](${img.path})`).join("\n");
+    const h1End = body.indexOf("\n");
+    if (h1End === -1) body = `${body}\n\n${lines}`;
+    else body = `${body.slice(0, h1End)}\n\n${lines}${body.slice(h1End)}`;
+  }
+
+  const nextStatus: Status =
+    data.status && data.status !== "backlog" && (STATUSES as readonly string[]).includes(data.status)
+      ? (data.status as Status)
+      : "plan";
+  const source = data.source || "manual";
+  const created = data.created || new Date().toISOString().slice(0, 10);
+
+  return `---\nstatus: ${nextStatus}\nsource: ${source}\ncreated: ${created}\n---\n\n${body}\n`;
 }
 
 function mimeFromExt(filePath: string): string {

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import type { Plan, Project } from "../../shared/api";
-import { projectColor } from "./format";
+import { NO_PROJECT_SLUG, projectColor } from "./format";
 import logo from "./assets/logo.png";
-import { PlansIcon, PlusIcon } from "./icons";
+import { PlansIcon, PlusIcon, TerminalIcon } from "./icons";
 
 type Props = {
   projects: Project[];
@@ -79,8 +79,17 @@ export function Sidebar({ projects, plans, selected, onSelect, onAdd, onRemove }
       <nav className="nav">
         <button className={selected === null ? "on" : ""} onClick={() => onSelect(null)}>
           <PlansIcon />
-          All plans
+          All tasks
           <span className="count">{open(null) || ""}</span>
+        </button>
+        <button
+          className={selected === NO_PROJECT_SLUG ? "on" : ""}
+          onClick={() => onSelect(NO_PROJECT_SLUG)}
+          title="General machine tasks (~/)"
+        >
+          <TerminalIcon />
+          No project
+          <span className="count">{open(NO_PROJECT_SLUG) || ""}</span>
         </button>
       </nav>
       <div className="side-label">
@@ -139,7 +148,7 @@ export function Sidebar({ projects, plans, selected, onSelect, onAdd, onRemove }
           <div className="dialog confirm-dialog" onClick={(e) => e.stopPropagation()}>
             <h3>Remove {confirming.name}?</h3>
             <p className="confirm-copy">
-              This removes the project and its {confirmPlanCount} {confirmPlanCount === 1 ? "plan" : "plans"} from{" "}
+              This removes the project and its {confirmPlanCount} {confirmPlanCount === 1 ? "task" : "tasks"} from{" "}
               <code>~/.mdless</code>. Your repository on disk is not touched.
             </p>
             <div className="dialog-foot">

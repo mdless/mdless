@@ -62,9 +62,10 @@ The desktop app is in development and not released yet.
 - You can add more projects later with the + next to "Projects".
 - Right-click a project in the sidebar to open its folder or remove it from mdless (your repository on disk is never touched).
 - mdless keeps your projects and their plans in `~/.mdless`. It never writes in your repositories.
-- The plans page shows the plans of all projects, or of one project, grouped by stage: Backlog, Plan, Build, Review, Shipping and Done.
-- Each plan shows its project, its title, its number of phases, how many tasks are done, where the request came from and when the file last changed.
+- A built-in "No project" workspace (`~/`) is always available in the sidebar for general machine tasks not tied to a repository.
+- The tasks page shows the tasks of all projects, or of one project, grouped by stage: Backlog, Plan, Build, Review, Shipping and Done.
+- Each task shows its project, its title, its number of phases, how many steps are done, where the request came from and when the file last changed.
 - Done is folded by default. Click a stage to fold or unfold it.
-- "New plan" creates a Markdown file in the backlog of a project without leaving mdless. You can paste (or drop) images in the modal; they are saved in `plans/assets/` and linked from the Markdown file.
-- Clicking a plan opens it inside mdless, where you can read it (with embedded images), change its stage, check off tasks, paste images, or edit the Markdown directly.
+- "New task" takes your prompt (and pasted or dropped images) and launches a read-only Claude planner agent in the background to inspect the codebase, generate a clean title, and write the implementation plan while showing a live loading indicator.
+- Clicking a task opens it inside mdless, where you can read its plan (with embedded images), change its stage, check off steps, paste images, regenerate the plan, or edit the Markdown directly.
 - When a plan file changes, the page updates on its own.

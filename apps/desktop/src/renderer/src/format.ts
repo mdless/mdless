@@ -1,5 +1,17 @@
 // Kept here instead of imported from @mdless/core: the core reads files with
 // node:fs, which does not exist in the window.
+import type { Project } from "../../shared/api";
+
+export const NO_PROJECT_SLUG = "no-project";
+export const NO_PROJECT: Project = {
+  slug: NO_PROJECT_SLUG,
+  name: "No project",
+  path: "~/",
+  remote: null,
+  github: null,
+  addedAt: "",
+};
+
 export const STATUSES = ["backlog", "plan", "build", "review", "shipping", "done"] as const;
 export type Status = (typeof STATUSES)[number];
 

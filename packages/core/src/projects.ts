@@ -1,7 +1,22 @@
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { githubSlug, readOriginUrl } from "./git.ts";
 import { mdlessHome, projectsDir } from "./home.ts";
+
+export const NO_PROJECT_SLUG = "no-project";
+
+// Built-in workspace rooted at ~/ for general machine tasks not tied to a repo.
+export function noProject(): Project {
+  return {
+    slug: NO_PROJECT_SLUG,
+    name: "No project",
+    path: homedir(),
+    remote: null,
+    github: null,
+    addedAt: "",
+  };
+}
 
 // A project is a git repository that the user added to mdless. Its data lives
 // in ~/.mdless/projects/<slug>/: project.json, and the plans in plans/.

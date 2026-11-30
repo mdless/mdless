@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Plan, Project } from "../../shared/api";
-import { STATUSES, STATUS_LABELS, age, projectColor, type Status } from "./format";
-import { ProgressRing, StatusIcon } from "./icons";
+import type { Plan, PlanningStatus, Project } from "../../shared/api";
+import { NO_PROJECT_SLUG, STATUSES, STATUS_LABELS, age, projectColor, type Status } from "./format";
+import { ProgressRing, SpinnerIcon, StatusIcon } from "./icons";
 
 type Props = {
   plan: Plan;
   project: Project | null;
   slugs: string[];
+  planningState: PlanningStatus | null;
   onBack: () => void;
 };
 
@@ -176,7 +177,7 @@ function PlanAssetImage({ planFile, src, alt }: { planFile: string; src: string;
   );
 }
 
-export function PlanView({ plan, project, slugs, onBack }: Props) {
+export function PlanView({ plan, project, slugs, planningState, onBack }: Props) {
   const [raw, setRaw] = useState<string | null>(null);
   const [mode, setMode] = useState<"view" | "edit">("view");
   const [dirty, setDirty] = useState(false);
@@ -306,6 +307,8 @@ export function PlanView({ plan, project, slugs, onBack }: Props) {
   }, [flushSave, handlePasteImages]);
 
   const blocks = useMemo(() => (raw === null ? [] : parseBlocks(stripFrontMatter(raw))), [raw]);
+  const isPlanning = planningState?.status === "running";
+  const isError = planningState?.status === "error";
 
   return (
     <main className="main">
@@ -318,13 +321,18 @@ export function PlanView({ plan, project, slugs, onBack }: Props) {
               onBack();
             }}
           >
-            ← Plans
+            ← Tasks
           </button>
           <span>/</span>
           {project && (
             <>
               <span className="proj-tag">
-                <span className="proj-dot" style={{ background: projectColor(project.slug, slugs) }} />
+                <span
+                  className="proj-dot"
+                  style={{
+                    background: project.slug === NO_PROJECT_SLUG ? "#71717a" : projectColor(project.slug, slugs),
+                  }}
+                />
                 {project.name}
               </span>
               <span>/</span>
@@ -334,8 +342,16 @@ export function PlanView({ plan, project, slugs, onBack }: Props) {
         </div>
 
         <div className="plan-actions">
+          <button
+            className="btn"
+            disabled={isPlanning}
+            onClick={() => void window.mdless.replan(plan.file)}
+            title="Run the planner agent to regenerate this plan"
+          >
+            {isPlanning ? "Planning…" : "Regenerate plan"}
+          </button>
           <label className="stage-select">
-            <StatusIcon status={plan.status} />
+            {isPlanning ? <SpinnerIcon /> : <StatusIcon status={plan.status} />}
             <select value={plan.status} onChange={(e) => void handleStatusChange(e.target.value as Status)}>
               {STATUSES.map((s) => (
                 <option key={s} value={s}>
@@ -360,6 +376,26 @@ export function PlanView({ plan, project, slugs, onBack }: Props) {
           </div>
         </div>
       </div>
+
+      {isPlanning && (
+        <div className="plan-banner">
+          <SpinnerIcon />
+          <span>
+            <b>Writing implementation plan</b> · {planningState.detail}
+          </span>
+        </div>
+      )}
+
+      {isError && (
+        <div className="plan-banner plan-banner-err">
+          <span>
+            <b>Planning failed:</b> {planningState.detail}
+          </span>
+          <button className="btn" onClick={() => void window.mdless.replan(plan.file)}>
+            Retry
+          </button>
+        </div>
+      )}
 
       {mode === "edit" ? (
         <div className="plan-editor-wrap">
@@ -386,7 +422,7 @@ export function PlanView({ plan, project, slugs, onBack }: Props) {
               {plan.tasksTotal > 0 && (
                 <span className="pill">
                   <ProgressRing done={plan.tasksDone} total={plan.tasksTotal} />
-                  {plan.tasksDone}/{plan.tasksTotal} tasks
+                  {plan.tasksDone}/{plan.tasksTotal} steps
                 </span>
               )}
               {plan.source && <span className="pill">{plan.source}</span>}

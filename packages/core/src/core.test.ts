@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findGitRepos } from "./discover.ts";
 import { githubSlug } from "./git.ts";
-import { createPlan, listPlans, parsePlan, readPlanAsset, savePlanImage, togglePlanTask, updatePlanStatus } from "./plans.ts";
+import { createPlan, extractPlanImages, listPlans, mergeGeneratedPlan, parsePlan, readPlanAsset, savePlanImage, togglePlanTask, updatePlanStatus } from "./plans.ts";
 import { addProject, listProjects, removeProject } from "./projects.ts";
 
 let dir: string;
@@ -175,6 +175,44 @@ describe("plans", () => {
     expect(flipped).toContain("- [x] First");
     expect(flipped).toContain("- [x] Second");
     expect(togglePlanTask(flipped, 1)).toContain("- [ ] Second");
+  });
+
+  test("merges generated markdown plans while preserving front matter and pasted images", () => {
+    const existing = [
+      "---",
+      "status: backlog",
+      "source: manual",
+      "created: 2026-11-30",
+      "---",
+      "",
+      "# permitir escolher o tema, dark ou light",
+      "",
+      "![shot](assets/theme-1.png)",
+      "",
+      "## Phase 1",
+      "",
+      "- [ ] ",
+    ].join("\n");
+
+    const generated = [
+      "```markdown",
+      "# Theme selector (dark and light)",
+      "",
+      "Add a dark/light preference to the desktop app.",
+      "",
+      "## Phase 1 · Tokens",
+      "- [ ] Add dark theme CSS variables",
+      "- [ ] Persist user choice",
+      "```",
+    ].join("\n");
+
+    const merged = mergeGeneratedPlan(existing, generated);
+    expect(merged).toContain("status: plan");
+    expect(merged).toContain("created: 2026-11-30");
+    expect(merged).toContain("# Theme selector (dark and light)");
+    expect(merged).toContain("![shot](assets/theme-1.png)");
+    expect(merged).not.toContain("```markdown");
+    expect(extractPlanImages(merged)).toEqual([{ alt: "shot", path: "assets/theme-1.png" }]);
   });
 
   test("returns nothing when the mdless home does not exist", async () => {

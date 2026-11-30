@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { MdlessApi } from "../shared/api";
+import type { MdlessApi, PlanningStatus } from "../shared/api";
 
 const api: MdlessApi = {
   platform: process.platform,
@@ -9,7 +9,9 @@ const api: MdlessApi = {
   addProjects: (paths) => ipcRenderer.invoke("mdless:addProjects", paths),
   removeProject: (slug) => ipcRenderer.invoke("mdless:removeProject", slug),
   listPlans: () => ipcRenderer.invoke("mdless:listPlans"),
-  createPlan: (project, title, images) => ipcRenderer.invoke("mdless:createPlan", project, title, images),
+  createPlan: (project, prompt, images) => ipcRenderer.invoke("mdless:createPlan", project, prompt, images),
+  replan: (file) => ipcRenderer.invoke("mdless:replan", file),
+  listPlanning: () => ipcRenderer.invoke("mdless:listPlanning"),
   readPlan: (file) => ipcRenderer.invoke("mdless:readPlan", file),
   writePlan: (file, content) => ipcRenderer.invoke("mdless:writePlan", file, content),
   addPlanImage: (file, image) => ipcRenderer.invoke("mdless:addPlanImage", file, image),
@@ -19,6 +21,11 @@ const api: MdlessApi = {
     const listener = () => callback();
     ipcRenderer.on("mdless:changed", listener);
     return () => ipcRenderer.removeListener("mdless:changed", listener);
+  },
+  onPlanningChange: (callback) => {
+    const listener = (_event: unknown, snapshot: Record<string, PlanningStatus>) => callback(snapshot);
+    ipcRenderer.on("mdless:planning", listener);
+    return () => ipcRenderer.removeListener("mdless:planning", listener);
   },
 };
 

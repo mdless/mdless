@@ -1,19 +1,23 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
-import type { Plan, PlanImage, Project } from "../../shared/api";
-import { STATUSES, STATUS_HINTS, STATUS_LABELS, age, projectColor, type Status } from "./format";
-import { ProgressRing, StatusIcon } from "./icons";
+import type { Plan, PlanImage, PlanningStatus, Project } from "../../shared/api";
+import { NO_PROJECT, NO_PROJECT_SLUG, STATUSES, STATUS_HINTS, STATUS_LABELS, age, projectColor, type Status } from "./format";
+import { ProgressRing, SpinnerIcon, StatusIcon } from "./icons";
 
 type Props = {
   projects: Project[];
   project: Project | null;
   plans: Plan[];
+  planning: Record<string, PlanningStatus>;
   onOpenPlan: (plan: Plan) => void;
 };
 
-export function PlansPage({ projects, project, plans, onOpenPlan }: Props) {
+export function PlansPage({ projects, project, plans, planning, onOpenPlan }: Props) {
   const [collapsed, setCollapsed] = useState<Set<Status>>(new Set(["done"]));
   const [creating, setCreating] = useState(false);
-  const names = new Map(projects.map((p) => [p.slug, p.name]));
+  const names = new Map<string, string>([
+    [NO_PROJECT_SLUG, NO_PROJECT.name],
+    ...projects.map((p): [string, string] => [p.slug, p.name]),
+  ]);
   const slugs = projects.map((p) => p.slug);
 
   const toggle = (status: Status) => {
@@ -29,10 +33,10 @@ export function PlansPage({ projects, project, plans, onOpenPlan }: Props) {
         <div className="crumb">
           <span>{project ? project.name : "All projects"}</span>
           <span>/</span>
-          <b>Plans</b>
+          <b>Tasks</b>
         </div>
         <button className="btn btn-dark" onClick={() => setCreating(true)}>
-          + New plan
+          + New task
         </button>
       </div>
 
@@ -53,11 +57,12 @@ export function PlansPage({ projects, project, plans, onOpenPlan }: Props) {
                 </button>
                 {!isCollapsed &&
                   group.map((plan) => (
-                    <PlanRow
+                    <TaskRow
                       key={plan.file}
                       plan={plan}
+                      planningState={planning[plan.file] ?? null}
                       projectName={project ? null : (names.get(plan.project) ?? plan.project)}
-                      color={projectColor(plan.project, slugs)}
+                      color={plan.project === NO_PROJECT_SLUG ? "#71717a" : projectColor(plan.project, slugs)}
                       onOpen={() => onOpenPlan(plan)}
                     />
                   ))}
@@ -68,9 +73,9 @@ export function PlansPage({ projects, project, plans, onOpenPlan }: Props) {
       </div>
 
       {creating && (
-        <NewPlanDialog
-          projects={projects}
-          fixedProject={project ?? (projects.length === 1 ? projects[0] : null)}
+        <NewTaskDialog
+          projects={[...projects, NO_PROJECT]}
+          fixedProject={project}
           slugs={slugs}
           onClose={() => setCreating(false)}
         />
@@ -79,10 +84,25 @@ export function PlansPage({ projects, project, plans, onOpenPlan }: Props) {
   );
 }
 
-function PlanRow({ plan, projectName, color, onOpen }: { plan: Plan; projectName: string | null; color: string; onOpen: () => void }) {
+function TaskRow({
+  plan,
+  planningState,
+  projectName,
+  color,
+  onOpen,
+}: {
+  plan: Plan;
+  planningState: PlanningStatus | null;
+  projectName: string | null;
+  color: string;
+  onOpen: () => void;
+}) {
+  const isPlanning = planningState?.status === "running";
+  const isError = planningState?.status === "error";
+
   return (
-    <button className="row" onClick={onOpen} title={plan.file}>
-      <StatusIcon status={plan.status} />
+    <button className={`row ${isPlanning ? "is-planning" : ""}`} onClick={onOpen} title={plan.file}>
+      {isPlanning ? <SpinnerIcon /> : <StatusIcon status={plan.status} />}
       <div className="title-wrap">
         {projectName && (
           <span className="proj-tag">
@@ -93,14 +113,20 @@ function PlanRow({ plan, projectName, color, onOpen }: { plan: Plan; projectName
         <span className="title">{plan.title}</span>
       </div>
       <div className="meta">
-        {plan.phases.length > 1 && <span className="pill">{plan.phases.length} phases</span>}
-        {plan.tasksTotal > 0 && (
+        {isPlanning && <span className="pill pill-planning">{planningState.detail}</span>}
+        {isError && (
+          <span className="pill pill-error" title={planningState.detail}>
+            Plan failed
+          </span>
+        )}
+        {!isPlanning && plan.phases.length > 1 && <span className="pill">{plan.phases.length} phases</span>}
+        {!isPlanning && plan.tasksTotal > 0 && (
           <span className="pill">
             <ProgressRing done={plan.tasksDone} total={plan.tasksTotal} />
             {plan.tasksDone}/{plan.tasksTotal}
           </span>
         )}
-        {plan.source && <span className="pill">{plan.source}</span>}
+        {!isPlanning && plan.source && <span className="pill">{plan.source}</span>}
         <span className="age">{age(plan.updatedAt)}</span>
       </div>
     </button>
@@ -113,13 +139,13 @@ function EmptyState({ onCreate }: { onCreate: () => void }) {
       <div className="empty-icon">
         <StatusIcon status="backlog" />
       </div>
-      <h2>No plans yet</h2>
+      <h2>No tasks yet</h2>
       <p>
-        A plan is a Markdown file: a title, phases as <code>##</code> headings, and tasks as checkboxes. mdless shows
-        each plan in the stage set by <code>status</code> in its front matter.
+        Describe what you want to change and mdless launches an agent to inspect the codebase and write the
+        implementation plan in <code>~/.mdless</code>.
       </p>
       <button className="btn btn-dark" onClick={onCreate}>
-        + New plan
+        + New task
       </button>
     </div>
   );
@@ -127,7 +153,7 @@ function EmptyState({ onCreate }: { onCreate: () => void }) {
 
 type PastedImage = PlanImage & { id: string; previewUrl: string };
 
-function NewPlanDialog({
+function NewTaskDialog({
   projects,
   fixedProject,
   slugs,
@@ -139,7 +165,7 @@ function NewPlanDialog({
   onClose: () => void;
 }) {
   const [project, setProject] = useState(fixedProject?.slug ?? projects[0].slug);
-  const [title, setTitle] = useState("");
+  const [prompt, setPrompt] = useState("");
   const [images, setImages] = useState<PastedImage[]>([]);
   const [dragging, setDragging] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -211,20 +237,24 @@ function NewPlanDialog({
     void addFiles(Array.from(event.dataTransfer.files));
   };
 
-  const create = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!title.trim() || submitting) return;
+  const submit = useCallback(async () => {
+    if (!prompt.trim() || submitting) return;
     setSubmitting(true);
     try {
       const payload: PlanImage[] = images.map(({ name, mimeType, data }) => ({ name, mimeType, data }));
-      await window.mdless.createPlan(fixedProject?.slug ?? project, title.trim(), payload.length > 0 ? payload : undefined);
+      await window.mdless.createPlan(fixedProject?.slug ?? project, prompt.trim(), payload.length > 0 ? payload : undefined);
       onClose();
     } finally {
       setSubmitting(false);
     }
+  }, [fixedProject, images, onClose, project, prompt, submitting]);
+
+  const create = async (event: FormEvent) => {
+    event.preventDefault();
+    await submit();
   };
 
-  const shortcut = window.mdless.platform === "darwin" ? "⌘V" : "Ctrl+V";
+  const mod = window.mdless.platform === "darwin" ? "⌘" : "Ctrl+";
 
   return (
     <div className="overlay" onMouseDown={onClose}>
@@ -239,7 +269,12 @@ function NewPlanDialog({
         <div className="dialog-head">
           {fixedProject ? (
             <span className="dialog-project">
-              <span className="proj-dot" style={{ background: projectColor(fixedProject.slug, slugs) }} />
+              <span
+                className="proj-dot"
+                style={{
+                  background: fixedProject.slug === NO_PROJECT_SLUG ? "#71717a" : projectColor(fixedProject.slug, slugs),
+                }}
+              />
               {fixedProject.name}
             </span>
           ) : (
@@ -252,14 +287,21 @@ function NewPlanDialog({
             </select>
           )}
           <span className="dialog-arrow">›</span>
-          <span className="dialog-kind">New plan</span>
+          <span className="dialog-kind">New task</span>
         </div>
-        <input
+        <textarea
           autoFocus
-          className="dialog-title"
-          placeholder="What should change?"
-          value={title}
-          onChange={(event) => setTitle(event.target.value)}
+          rows={4}
+          className="dialog-prompt"
+          placeholder="Describe what should change… An agent will write the title and implementation plan."
+          value={prompt}
+          onChange={(event) => setPrompt(event.target.value)}
+          onKeyDown={(event) => {
+            if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+              event.preventDefault();
+              void submit();
+            }
+          }}
         />
         {images.length > 0 && (
           <div className="dialog-images">
@@ -280,10 +322,10 @@ function NewPlanDialog({
         )}
         <div className="dialog-foot">
           <span className="ob-hint">
-            {shortcut} to paste or drop images · Added to Backlog.
+            {mod}V to paste images · {mod}↵ to start planning
           </span>
-          <button className="btn btn-dark" disabled={!title.trim() || submitting}>
-            {submitting ? "Creating..." : "Create plan"}
+          <button className="btn btn-dark" disabled={!prompt.trim() || submitting}>
+            {submitting ? "Starting..." : "Create task"}
           </button>
         </div>
       </form>
