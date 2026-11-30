@@ -70,6 +70,8 @@ Always update `README.md` after changing the code, so the docs and behavior stay
 
 Always update `FEATURES.md` when you add, change, or remove a feature. It lists all features in plain English.
 
+Whenever you change the data model (files/folders in `~/.mdless`, front matter fields, `project.json` schema, or core entity types), draw a clean ERD highlighting the diff (added, changed, and removed entities/fields) and show it to the user.
+
 ### Releasing
 
 Do not publish by hand. Only the CLI is published. Every push to `main` (eg a merged pull request) runs `.github/workflows/publish.yml`. It runs the checks of every part. If they pass, semantic-release reads the commit messages since the last release and picks the next version:
