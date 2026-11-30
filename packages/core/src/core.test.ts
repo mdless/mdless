@@ -17,20 +17,21 @@ import {
   renderHtmlToPng,
 } from "./evidence.ts";
 import { githubSlug, syncLocalDefaultBranch } from "./git.ts";
+import { migrateTasksFolders } from "./home.ts";
 import {
-  createPlan,
-  deletePlan,
+  createTask,
+  deleteTask,
   extractPlanImages,
-  listPlans,
+  listTasks,
   mergeGeneratedPlan,
-  parsePlan,
+  parseTask,
   readPlanAsset,
   sanitizePlanTitle,
-  togglePlanTask,
-  updatePlanFrontMatter,
-  updatePlanStatus,
+  togglePlanStep,
+  updateTaskFrontMatter,
+  updateTaskStatus,
   updatePlanTitle,
-} from "./plans.ts";
+} from "./tasks.ts";
 import { addProject, dismissProjectSource, listProjects, removeProject, resolveProjectSources, updateProjectSources } from "./projects.ts";
 import { readSettings, settingsFile, writeSettings } from "./settings.ts";
 import { buildSourcesSyncPrompt, parseClaudeSyncOutput, syncProjectSources } from "./sources.ts";
@@ -105,9 +106,9 @@ describe("projects", () => {
   });
 });
 
-describe("parsePlan", () => {
-  test("reads the title, status, phases and tasks", () => {
-    const plan = parsePlan(
+describe("parseTask", () => {
+  test("reads the title, status, phases and steps", () => {
+    const task = parseTask(
       [
         "---",
         "status: build",
@@ -129,59 +130,83 @@ describe("parsePlan", () => {
         "  - [X] Show the amount",
       ].join("\n"),
     );
-    expect(plan.title).toBe("Fix the rounding of share amounts");
-    expect(plan.status).toBe("build");
-    expect(plan.source).toBe("sentry");
-    expect(plan.phases.map((phase) => phase.title)).toEqual(["Phase 1 · Data", "Phase 2 · UI"]);
-    expect([plan.tasksDone, plan.tasksTotal]).toEqual([2, 3]);
+    expect(task.title).toBe("Fix the rounding of share amounts");
+    expect(task.status).toBe("build");
+    expect(task.source).toBe("sentry");
+    expect(task.phases.map((phase) => phase.title)).toEqual(["Phase 1 · Data", "Phase 2 · UI"]);
+    expect([task.stepsDone, task.stepsTotal]).toEqual([2, 3]);
   });
 
   test("falls back to the backlog and the file name", () => {
-    const plan = parsePlan("- [ ] one task\n", "add-csv-export.md");
-    expect(plan.title).toBe("add csv export");
-    expect(plan.status).toBe("backlog");
-    expect(plan.phases).toEqual([{ title: "Tasks", tasks: [{ text: "one task", done: false }] }]);
+    const task = parseTask("- [ ] one task\n", "add-csv-export.md");
+    expect(task.title).toBe("add csv export");
+    expect(task.status).toBe("backlog");
+    expect(task.phases).toEqual([{ title: "Tasks", steps: [{ text: "one task", done: false }] }]);
   });
 
   test("ignores an unknown status", () => {
-    expect(parsePlan("---\nstatus: maybe\n---\n# A\n").status).toBe("backlog");
+    expect(parseTask("---\nstatus: maybe\n---\n# A\n").status).toBe("backlog");
   });
 });
 
-describe("plans", () => {
-  test("creates a plan and lists the plans of every project", async () => {
+describe("tasks", () => {
+  test("creates a task and lists the tasks of every project", async () => {
     const repo = join(dir, "code", "app");
     await makeRepo(repo);
     const project = await addProject(repo, home);
 
-    const file = await createPlan(project.slug, "Add a CSV export", home);
-    expect(file.endsWith(join("app", "plans", "add-a-csv-export.md"))).toBe(true);
+    const file = await createTask(project.slug, "Add a CSV export", home);
+    expect(file.endsWith(join("app", "tasks", "add-a-csv-export.md"))).toBe(true);
     expect(await readFile(file, "utf8")).toContain("status: backlog");
-    const second = await createPlan(project.slug, "Add a CSV export", home);
+    const second = await createTask(project.slug, "Add a CSV export", home);
     expect(second.endsWith("add-a-csv-export-2.md")).toBe(true);
 
-    const plans = await listPlans(home);
-    expect(plans.length).toBe(2);
-    expect(plans[0]).toMatchObject({ project: "app", title: "Add a CSV export", status: "backlog", source: "manual" });
+    const tasks = await listTasks(home);
+    expect(tasks.length).toBe(2);
+    expect(tasks[0]).toMatchObject({ project: "app", title: "Add a CSV export", status: "backlog", source: "manual" });
   });
 
-  test("deletes a plan and refuses paths outside the plans", async () => {
+  test("deletes a task and refuses paths outside the tasks", async () => {
     const repo = join(dir, "code", "app");
     await makeRepo(repo);
     const project = await addProject(repo, home);
-    const file = await createPlan(project.slug, "Remove me", home);
-    const kept = await createPlan(project.slug, "Keep me", home);
+    const file = await createTask(project.slug, "Remove me", home);
+    const kept = await createTask(project.slug, "Keep me", home);
 
-    await deletePlan(file, home);
-    const plans = await listPlans(home);
-    expect(plans.map((p) => p.file)).toEqual([kept]);
+    await deleteTask(file, home);
+    const tasks = await listTasks(home);
+    expect(tasks.map((p) => p.file)).toEqual([kept]);
 
     const outside = join(dir, "outside.md");
     await writeFile(outside, "# Outside\n");
-    await expect(deletePlan(outside, home)).rejects.toThrow();
-    await expect(deletePlan(join(home, "projects", "..", "x.md"), home)).rejects.toThrow();
-    await expect(deletePlan(join(home, "projects", "app", "project.json"), home)).rejects.toThrow();
+    await expect(deleteTask(outside, home)).rejects.toThrow();
+    await expect(deleteTask(join(home, "projects", "..", "x.md"), home)).rejects.toThrow();
+    await expect(deleteTask(join(home, "projects", "app", "project.json"), home)).rejects.toThrow();
     expect(await readFile(outside, "utf8")).toContain("Outside");
+  });
+
+  test("moves the old plans/ folder of each project to tasks/", async () => {
+    const projects = join(home, "projects");
+    await mkdir(join(projects, "no-project", "plans"), { recursive: true });
+    await writeFile(join(projects, "no-project", "plans", "fix-login.md"), "# Fix login\n");
+    await mkdir(join(projects, "both", "plans"), { recursive: true });
+    await mkdir(join(projects, "both", "tasks"), { recursive: true });
+    await writeFile(join(projects, "both", "plans", "stale.md"), "# Stale\n");
+    await writeFile(join(projects, "both", "tasks", "new.md"), "# New\n");
+    await mkdir(join(projects, "empty", "plans"), { recursive: true });
+    await mkdir(join(projects, "empty", "tasks"), { recursive: true });
+    await writeFile(join(projects, "empty", "plans", "old.md"), "# Old\n");
+
+    await migrateTasksFolders(home);
+    await migrateTasksFolders(home);
+
+    expect(await readFile(join(projects, "no-project", "tasks", "fix-login.md"), "utf8")).toBe("# Fix login\n");
+    await expect(access(join(projects, "no-project", "plans"))).rejects.toThrow();
+    // An empty tasks/ folder is replaced. One with files is left alone.
+    expect(await readFile(join(projects, "empty", "tasks", "old.md"), "utf8")).toBe("# Old\n");
+    expect(await readFile(join(projects, "both", "plans", "stale.md"), "utf8")).toBe("# Stale\n");
+    expect(await readFile(join(projects, "both", "tasks", "new.md"), "utf8")).toBe("# New\n");
+    expect((await listTasks(home)).map((t) => t.slug)).toEqual(["fix-login"]);
   });
 
   test("saves pasted images in generic ~/.mdless/assets store with deduplication", async () => {
@@ -191,7 +216,7 @@ describe("plans", () => {
 
     const png = new Uint8Array([137, 80, 78, 71]);
     const jpg = new Uint8Array([255, 216, 255]);
-    const file = await createPlan(project.slug, "Fix modal layout", {
+    const file = await createTask(project.slug, "Fix modal layout", {
       home,
       images: [
         { name: "bug.png", mimeType: "image/png", data: png },
@@ -221,25 +246,25 @@ describe("plans", () => {
 
     expect(await readAsset("asset://../../../etc/passwd", home)).toBeNull();
     expect(await readPlanAsset(file, "../../../etc/passwd", home)).toBeNull();
-    expect((await listPlans(home)).length).toBe(1);
+    expect((await listTasks(home)).length).toBe(1);
   });
 
   test("updates status, front matter fields, and toggles task checkboxes in markdown", () => {
     const raw = "---\nstatus: backlog\nsource: manual\n---\n\n# Demo\n\n- [ ] First\n- [x] Second\n";
-    expect(updatePlanStatus(raw, "build")).toContain("status: build");
-    expect(updatePlanStatus("# No front matter\n", "plan")).toMatch(/^---\nstatus: plan\n---/);
-    const withBuild = updatePlanFrontMatter(raw, {
+    expect(updateTaskStatus(raw, "build")).toContain("status: build");
+    expect(updateTaskStatus("# No front matter\n", "plan")).toMatch(/^---\nstatus: plan\n---/);
+    const withBuild = updateTaskFrontMatter(raw, {
       status: "build",
       branch: "mdless/demo",
       worktree: "/tmp/wt/demo",
       pr: "https://github.com/mdless/mdless/pull/12",
     });
-    const parsed = parsePlan(withBuild);
+    const parsed = parseTask(withBuild);
     expect(parsed.status).toBe("build");
     expect(parsed.branch).toBe("mdless/demo");
     expect(parsed.worktree).toBe("/tmp/wt/demo");
     expect(parsed.pr).toBe("https://github.com/mdless/mdless/pull/12");
-    expect(parsePlan(updatePlanTitle(raw, "Theme switcher UI")).title).toBe("Theme switcher UI");
+    expect(parseTask(updatePlanTitle(raw, "Theme switcher UI")).title).toBe("Theme switcher UI");
     expect(sanitizePlanTitle("- Permitir scroll na view do plano")).toBe("Permitir scroll na view do plano");
     expect(sanitizePlanTitle("**Título:** `Adicionar modo escuro.`")).toBe("Adicionar modo escuro");
     expect(sanitizePlanTitle("**Mostrar evidência no PR.** Testes passando")).toBe("Mostrar evidência no PR. Testes passando");
@@ -248,10 +273,10 @@ describe("plans", () => {
     expect(sanitizePlanTitle("Um título muito longo que passa bastante do limite definido para testar o corte", 40)).toBe(
       "Um título muito longo que passa",
     );
-    const flipped = togglePlanTask(raw, 0);
+    const flipped = togglePlanStep(raw, 0);
     expect(flipped).toContain("- [x] First");
     expect(flipped).toContain("- [x] Second");
-    expect(togglePlanTask(flipped, 1)).toContain("- [ ] Second");
+    expect(togglePlanStep(flipped, 1)).toContain("- [ ] Second");
   });
 
   test("merges generated markdown plans while preserving front matter and pasted images", () => {
@@ -293,7 +318,7 @@ describe("plans", () => {
   });
 
   test("returns nothing when the mdless home does not exist", async () => {
-    expect(await listPlans(join(dir, "missing"))).toEqual([]);
+    expect(await listTasks(join(dir, "missing"))).toEqual([]);
   });
 });
 
@@ -659,11 +684,11 @@ describe("sources", () => {
     expect(first.removed.length).toBe(0);
     expect(first.skipped).toBe(0);
 
-    const plans = await listPlans(home);
-    expect(plans.length).toBe(2);
-    const ghPlan = plans.find((p) => p.source === "github");
-    const sentryPlan = plans.find((p) => p.source === "sentry");
-    expect(ghPlan).toMatchObject({
+    const tasks = await listTasks(home);
+    expect(tasks.length).toBe(2);
+    const ghTask = tasks.find((p) => p.source === "github");
+    const sentryTask = tasks.find((p) => p.source === "sentry");
+    expect(ghTask).toMatchObject({
       status: "backlog",
       source: "github",
       sourceId: "github:acme/shop#42",
@@ -671,9 +696,9 @@ describe("sources", () => {
     });
 
     // Planning an imported task preserves sourceId & sourceUrl so it's never re-imported.
-    const plannedRaw = mergeGeneratedPlan(await readFile(ghPlan!.file, "utf8"), "# Fix checkout button on mobile\n\n## Phase 1\n- [ ] Adjust padding");
-    await writeFile(ghPlan!.file, plannedRaw);
-    expect(parsePlan(plannedRaw)).toMatchObject({
+    const plannedRaw = mergeGeneratedPlan(await readFile(ghTask!.file, "utf8"), "# Fix checkout button on mobile\n\n## Phase 1\n- [ ] Adjust padding");
+    await writeFile(ghTask!.file, plannedRaw);
+    expect(parseTask(plannedRaw)).toMatchObject({
       status: "plan",
       source: "github",
       sourceId: "github:acme/shop#42",
@@ -693,8 +718,8 @@ describe("sources", () => {
     expect(second.skipped).toBe(2);
 
     // Deleting an imported item + dismissing its sourceId prevents re-import.
-    await deletePlan(sentryPlan!.file, home);
-    await dismissProjectSource(project.slug, sentryPlan!.sourceId!, home);
+    await deleteTask(sentryTask!.file, home);
+    await dismissProjectSource(project.slug, sentryTask!.sourceId!, home);
     const refreshed = (await listProjects(home)).find((p) => p.slug === project.slug)!;
     const third = await syncProjectSources(refreshed, {
       home,
@@ -738,11 +763,11 @@ describe("sources", () => {
       }),
     });
 
-    const plans = await listPlans(home);
-    const planned = plans.find((p) => p.sourceId === "github:acme/shop#11")!;
-    await writeFile(planned.file, updatePlanStatus(await readFile(planned.file, "utf8"), "plan"));
+    const tasks = await listTasks(home);
+    const planned = tasks.find((p) => p.sourceId === "github:acme/shop#11")!;
+    await writeFile(planned.file, updateTaskStatus(await readFile(planned.file, "utf8"), "plan"));
 
-    // Next sync reports all 3 as stale, but sentry had an error and #11 is already in Plan.
+    // Next sync reports all 3 as stale, but sentry had an error and #11 is already in Task.
     const reconciled = await syncProjectSources(project, {
       home,
       runSync: async (_proj, _sources, _seen, backlogIds) => {
@@ -756,7 +781,7 @@ describe("sources", () => {
     });
 
     expect(reconciled.removed.length).toBe(1);
-    const remainingIds = (await listPlans(home)).map((p) => p.sourceId).sort();
+    const remainingIds = (await listTasks(home)).map((p) => p.sourceId).sort();
     expect(remainingIds).toEqual(["github:acme/shop#11", "sentry:555"]);
   });
 
@@ -788,16 +813,16 @@ describe("sources", () => {
       }),
     });
 
-    const plans = await listPlans(home);
-    const moved = plans.find((p) => p.sourceId === "github:acme/shop#77")!;
-    const active = plans.find((p) => p.sourceId === "github:acme/shop#78")!;
+    const tasks = await listTasks(home);
+    const moved = tasks.find((p) => p.sourceId === "github:acme/shop#77")!;
+    const active = tasks.find((p) => p.sourceId === "github:acme/shop#78")!;
 
     const res = await syncProjectSources(project, {
       home,
       canRemove: (file) => file !== active.file,
       runSync: async () => {
-        // Simulate user clicking Plan while Claude was fetching remote issues.
-        await writeFile(moved.file, updatePlanStatus(await readFile(moved.file, "utf8"), "plan"));
+        // Simulate user clicking Task while Claude was fetching remote issues.
+        await writeFile(moved.file, updateTaskStatus(await readFile(moved.file, "utf8"), "plan"));
         return {
           items: [],
           staleSourceIds: ["github:acme/shop#77", "github:acme/shop#78"],
@@ -807,7 +832,7 @@ describe("sources", () => {
     });
 
     expect(res.removed).toEqual([]);
-    const afterIds = (await listPlans(home)).map((p) => p.sourceId).sort();
+    const afterIds = (await listTasks(home)).map((p) => p.sourceId).sort();
     expect(afterIds).toEqual(["github:acme/shop#77", "github:acme/shop#78"]);
   });
 

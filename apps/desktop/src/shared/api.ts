@@ -1,8 +1,8 @@
 import type {
   AssetInput,
   FoundRepo,
-  Plan,
-  PlanImage,
+  Task,
+  TaskImage,
   Project,
   SourceKind,
   SourceSyncError,
@@ -14,8 +14,8 @@ import type {
 export type {
   AssetInput,
   FoundRepo,
-  Plan,
-  PlanImage,
+  Task,
+  TaskImage,
   Project,
   SourceKind,
   SourceSyncError,
@@ -56,8 +56,8 @@ export type MdlessApi = {
   removeProject: (slug: string) => Promise<void>;
   updateProjectSources: (slug: string, sources: SourceKind[]) => Promise<Project>;
   syncSources: (projectSlug?: string) => Promise<SyncSourcesResult>;
-  listPlans: () => Promise<Plan[]>;
-  createPlan: (project: string, prompt: string, images?: AssetInput[]) => Promise<string>;
+  listTasks: () => Promise<Task[]>;
+  createTask: (project: string, prompt: string, images?: AssetInput[]) => Promise<string>;
   replan: (file: string) => Promise<void>;
   regenerateTitle: (file: string) => Promise<string | null>;
   launchBuild: (file: string) => Promise<void>;
@@ -66,9 +66,9 @@ export type MdlessApi = {
   readPr: (url: string) => Promise<PrDetails>;
   openExternal: (url: string) => Promise<void>;
   listPlanning: () => Promise<Record<string, PlanningStatus>>;
-  readPlan: (file: string) => Promise<string>;
-  writePlan: (file: string, content: string) => Promise<void>;
-  deletePlan: (file: string) => Promise<void>;
+  readTask: (file: string) => Promise<string>;
+  writeTask: (file: string, content: string) => Promise<void>;
+  deleteTask: (file: string) => Promise<void>;
   saveAsset: (input: AssetInput) => Promise<StoredAsset>;
   readAsset: (ref: string, contextFile?: string) => Promise<{ mimeType: string; data: Uint8Array } | null>;
   openFile: (file: string) => Promise<void>;

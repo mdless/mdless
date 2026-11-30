@@ -3,7 +3,7 @@ export * from "./assets.ts";
 export * from "./git.ts";
 export * from "./discover.ts";
 export * from "./projects.ts";
-export * from "./plans.ts";
+export * from "./tasks.ts";
 export * from "./evidence.ts";
 export * from "./settings.ts";
 export * from "./claude.ts";

@@ -1,4 +1,4 @@
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "./fixtures";
@@ -18,8 +18,8 @@ source: manual
 test("lists the tasks of every project and opens one", async ({ sandbox, launch }) => {
   await sandbox.project("shop");
   await sandbox.project("blog");
-  await sandbox.plan("shop", "fix-login", LOGIN_PLAN);
-  await sandbox.plan("blog", "new-post", "---\nstatus: backlog\n---\n\n# Write a new post\n");
+  await sandbox.task("shop", "fix-login", LOGIN_PLAN);
+  await sandbox.task("blog", "new-post", "---\nstatus: backlog\n---\n\n# Write a new post\n");
   const window = await launch();
 
   const login = window.locator(".row", { hasText: "Fix the login page" });
@@ -37,6 +37,18 @@ test("lists the tasks of every project and opens one", async ({ sandbox, launch 
   await expect(window.getByText("Fix it", { exact: true })).toBeVisible();
 });
 
+test("moves tasks from the old plans folder on startup", async ({ sandbox, launch }) => {
+  await sandbox.project("shop");
+  const dir = join(sandbox.mdless, "projects", "shop");
+  await mkdir(join(dir, "plans"), { recursive: true });
+  await writeFile(join(dir, "plans", "fix-login.md"), LOGIN_PLAN);
+  const window = await launch();
+
+  await expect(window.locator(".row", { hasText: "Fix the login page" })).toContainText("1/2");
+  expect(existsSync(join(dir, "plans"))).toBe(false);
+  expect(existsSync(join(dir, "tasks", "fix-login.md"))).toBe(true);
+});
+
 test("creates a task and the agent writes its plan", async ({ sandbox, launch }) => {
   await sandbox.project("shop");
   const window = await launch();
@@ -49,12 +61,12 @@ test("creates a task and the agent writes its plan", async ({ sandbox, launch })
   await expect(row).toContainText("0/3");
   await expect(row).toContainText("2 phases");
 
-  const plans = join(sandbox.mdless, "projects", "shop", "plans");
-  const [file] = await readdir(plans);
-  const plan = await readFile(join(plans, file), "utf8");
-  expect(plan).toContain("status: plan");
-  expect(plan).toContain("# Add dark mode");
-  expect(plan).toContain("## Phase 1 · Theme");
+  const tasks = join(sandbox.mdless, "projects", "shop", "tasks");
+  const [file] = await readdir(tasks);
+  const task = await readFile(join(tasks, file), "utf8");
+  expect(task).toContain("status: plan");
+  expect(task).toContain("# Add dark mode");
+  expect(task).toContain("## Phase 1 · Theme");
 
   // Two calls to the fake claude: the quick title, then the plan.
   const calls = await sandbox.claudeCalls();
@@ -63,9 +75,9 @@ test("creates a task and the agent writes its plan", async ({ sandbox, launch })
   expect(calls[1]).toContain("--output-format stream-json");
 });
 
-test("shows edits made to a plan file outside the app", async ({ sandbox, launch }) => {
+test("shows edits made to a task file outside the app", async ({ sandbox, launch }) => {
   await sandbox.project("shop");
-  const file = await sandbox.plan("shop", "fix-login", LOGIN_PLAN);
+  const file = await sandbox.task("shop", "fix-login", LOGIN_PLAN);
   const window = await launch();
   await expect(window.locator(".row", { hasText: "Fix the login page" })).toBeVisible();
 
@@ -78,7 +90,7 @@ test("shows edits made to a plan file outside the app", async ({ sandbox, launch
 
 test("deletes a task from the list", async ({ sandbox, launch }) => {
   await sandbox.project("shop");
-  const file = await sandbox.plan("shop", "fix-login", LOGIN_PLAN);
+  const file = await sandbox.task("shop", "fix-login", LOGIN_PLAN);
   const window = await launch();
 
   await window.locator(".row", { hasText: "Fix the login page" }).click({ button: "right" });
@@ -92,7 +104,7 @@ test("deletes a task from the list", async ({ sandbox, launch }) => {
 
 test("syncs sources via Sources dialog, regenerates title, and shows Merge on Review tasks", async ({ sandbox, launch }) => {
   await sandbox.project("shop");
-  await sandbox.plan(
+  await sandbox.task(
     "shop",
     "ready-pr",
     "---\nstatus: review\nsource: manual\npr: https://github.com/acme/shop/pull/7\n---\n\n# Ship the checkout fix\n\n## Phase 1\n- [x] Done\n",

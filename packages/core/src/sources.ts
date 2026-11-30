@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { claudeCommand } from "./claude.ts";
 import { mdlessHome } from "./home.ts";
-import { createPlan, deletePlan, listPlans, parsePlan } from "./plans.ts";
+import { createTask, deleteTask, listTasks, parseTask } from "./tasks.ts";
 import { listProjects, resolveProjectSources, SOURCE_KINDS, type Project, type SourceKind } from "./projects.ts";
 
 const execFileAsync = promisify(execFile);
@@ -294,9 +294,9 @@ export async function runClaudeSourceSync(
 export type SyncSourcesOptions = {
   home?: string;
   env?: NodeJS.ProcessEnv;
-  canRemove?: (planFile: string) => boolean;
+  canRemove?: (taskFile: string) => boolean;
   // Optional per-file lock/serializer so stale deletion never races with starting a planner run.
-  withPlanLock?: <T>(planFile: string, fn: () => Promise<T>) => Promise<T>;
+  withTaskLock?: <T>(taskFile: string, fn: () => Promise<T>) => Promise<T>;
   runSync?: (
     project: Project,
     enabledSources: SourceKind[],
@@ -312,14 +312,14 @@ export async function syncProjectSources(project: Project, options?: SyncSources
     return { imported: [], removed: [], skipped: 0, errors: [] };
   }
 
-  const existingPlans = (await listPlans(home)).filter((p) => p.project === project.slug);
+  const existingTasks = (await listTasks(home)).filter((p) => p.project === project.slug);
   const seen = new Set<string>();
-  const backlogBySourceId = new Map<string, (typeof existingPlans)[number]>();
-  for (const plan of existingPlans) {
-    if (plan.sourceId) {
-      seen.add(plan.sourceId);
-      if (plan.status === "backlog" && plan.source && enabledSources.includes(plan.source as SourceKind)) {
-        backlogBySourceId.set(plan.sourceId, plan);
+  const backlogBySourceId = new Map<string, (typeof existingTasks)[number]>();
+  for (const task of existingTasks) {
+    if (task.sourceId) {
+      seen.add(task.sourceId);
+      if (task.status === "backlog" && task.source && enabledSources.includes(task.source as SourceKind)) {
+        backlogBySourceId.set(task.sourceId, task);
       }
     }
   }
@@ -355,24 +355,24 @@ export async function syncProjectSources(project: Project, options?: SyncSources
   // before deleting so a newly started planner run can never lose its file.
   const failedSources = new Set(payload.errors.map((e) => e.source.toLowerCase()));
   const removed: string[] = [];
-  const runLocked = options?.withPlanLock ?? (<T>(_file: string, fn: () => Promise<T>) => fn());
+  const runLocked = options?.withTaskLock ?? (<T>(_file: string, fn: () => Promise<T>) => fn());
   for (const staleId of payload.staleSourceIds) {
-    const plan = backlogBySourceId.get(staleId);
-    if (!plan) continue;
-    if (plan.source && failedSources.has(plan.source.toLowerCase())) continue;
-    const deleted = await runLocked(plan.file, async () => {
-      if (options?.canRemove && !options.canRemove(plan.file)) return false;
+    const task = backlogBySourceId.get(staleId);
+    if (!task) continue;
+    if (task.source && failedSources.has(task.source.toLowerCase())) continue;
+    const deleted = await runLocked(task.file, async () => {
+      if (options?.canRemove && !options.canRemove(task.file)) return false;
       try {
-        const fresh = parsePlan(await readFile(plan.file, "utf8"));
+        const fresh = parseTask(await readFile(task.file, "utf8"));
         if (fresh.status !== "backlog" || fresh.sourceId !== staleId) return false;
       } catch {
         return false;
       }
-      if (options?.canRemove && !options.canRemove(plan.file)) return false;
-      await deletePlan(plan.file, home);
+      if (options?.canRemove && !options.canRemove(task.file)) return false;
+      await deleteTask(task.file, home);
       return true;
     });
-    if (deleted) removed.push(plan.file);
+    if (deleted) removed.push(task.file);
   }
 
   const imported: string[] = [];
@@ -385,7 +385,7 @@ export async function syncProjectSources(project: Project, options?: SyncSources
       continue;
     }
     seen.add(item.sourceId);
-    const file = await createPlan(project.slug, item.title, {
+    const file = await createTask(project.slug, item.title, {
       home,
       status: "backlog",
       source: item.source,

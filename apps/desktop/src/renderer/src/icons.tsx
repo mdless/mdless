@@ -1,7 +1,7 @@
 import type { Status } from "./format";
 
-// The status icons of the plans list, in the style of Linear: a circle that
-// fills up as the plan moves through the flow.
+// The status icons of the tasks list, in the style of Linear: a circle that
+// fills up as the task moves through the flow.
 export function StatusIcon({ status }: { status: Status }) {
   switch (status) {
     case "backlog":
@@ -68,7 +68,7 @@ export function ProgressRing({ done, total }: { done: number; total: number }) {
   );
 }
 
-export function PlansIcon() {
+export function TasksIcon() {
   return (
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
       <rect x="2.5" y="2.5" width="11" height="11" rx="2" />

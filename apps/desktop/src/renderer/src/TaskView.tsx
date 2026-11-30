@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import type { AgentLogEntry, Plan, PlanningStatus, Project } from "../../shared/api";
+import type { AgentLogEntry, Task, PlanningStatus, Project } from "../../shared/api";
 import { NO_PROJECT_SLUG, STATUSES, STATUS_LABELS, age, formatSourceLabel, projectColor, type Status } from "./format";
 import { ProgressRing, SpinnerIcon, StatusIcon } from "./icons";
 import { DeleteTaskDialog } from "./DeleteTaskDialog";
 import { MarkdownDoc } from "./MarkdownDoc";
 
 type Props = {
-  plan: Plan;
+  task: Task;
   project: Project | null;
   slugs: string[];
   planningState: PlanningStatus | null;
@@ -29,47 +29,47 @@ function updateStatusInMarkdown(raw: string, status: Status): string {
   return `---\n${updated}\n---${raw.slice(match[0].length)}`;
 }
 
-export function PlanView({ plan, project, slugs, planningState, isRenaming = false, onOpenPr, onBack, onDeleted }: Props) {
+export function TaskView({ task, project, slugs, planningState, isRenaming = false, onOpenPr, onBack, onDeleted }: Props) {
   const [raw, setRaw] = useState<string | null>(null);
   const [logOpen, setLogOpen] = useState(false);
   const [log, setLog] = useState<AgentLogEntry[]>([]);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const load = useCallback(async () => {
-    const content = await window.mdless.readPlan(plan.file);
+    const content = await window.mdless.readTask(task.file);
     setRaw(content);
-  }, [plan.file]);
+  }, [task.file]);
 
   const loadLog = useCallback(async () => {
-    const entries = await window.mdless.readAgentLog(plan.file);
+    const entries = await window.mdless.readAgentLog(task.file);
     setLog(entries);
-  }, [plan.file]);
+  }, [task.file]);
 
   useEffect(() => {
     void load();
-  }, [load, plan.updatedAt]);
+  }, [load, task.updatedAt]);
 
   useEffect(() => {
     void loadLog();
-  }, [loadLog, plan.updatedAt, planningState?.detail, planningState?.status]);
+  }, [loadLog, task.updatedAt, planningState?.detail, planningState?.status]);
 
   const handleStatusChange = async (status: Status) => {
     if (raw === null) return;
     const next = updateStatusInMarkdown(raw, status);
     setRaw(next);
-    await window.mdless.writePlan(plan.file, next);
+    await window.mdless.writeTask(task.file, next);
   };
 
   const isRunning = planningState?.status === "running";
   const isBuilding = isRunning && planningState.kind === "build";
   const isMerging = isRunning && planningState.kind === "merge";
   const isError = planningState?.status === "error";
-  const canPlan = plan.status === "backlog" && !isRunning;
-  const canLaunch = plan.status === "plan" && plan.tasksTotal > 0 && !isRunning;
-  const canMerge = (plan.status === "review" || plan.status === "shipping") && Boolean(plan.pr) && !isRunning;
+  const canPlan = task.status === "backlog" && !isRunning;
+  const canLaunch = task.status === "plan" && task.stepsTotal > 0 && !isRunning;
+  const canMerge = (task.status === "review" || task.status === "shipping") && Boolean(task.pr) && !isRunning;
   const spinnerColor = isMerging ? "#0070f3" : isBuilding ? "#d97706" : "#7c3aed";
-  const prMatch = plan.pr?.match(/\/pull\/(\d+)/);
-  const sourceLabel = formatSourceLabel(plan);
+  const prMatch = task.pr?.match(/\/pull\/(\d+)/);
+  const sourceLabel = formatSourceLabel(task);
 
   return (
     <main className="main">
@@ -93,7 +93,7 @@ export function PlanView({ plan, project, slugs, planningState, isRenaming = fal
               <span>/</span>
             </>
           )}
-          <b className={`ellipsis ${isRenaming ? "is-renaming" : ""}`}>{plan.title}</b>
+          <b className={`ellipsis ${isRenaming ? "is-renaming" : ""}`}>{task.title}</b>
           {isRenaming && (
             <span className="pill pill-planning pill-renaming">
               <SpinnerIcon color="#7c3aed" />
@@ -106,7 +106,7 @@ export function PlanView({ plan, project, slugs, planningState, isRenaming = fal
           {canPlan && (
             <button
               className="btn btn-plan"
-              onClick={() => void window.mdless.replan(plan.file)}
+              onClick={() => void window.mdless.replan(task.file)}
               title="Let the agent inspect the project and write an implementation plan"
             >
               Plan
@@ -115,7 +115,7 @@ export function PlanView({ plan, project, slugs, planningState, isRenaming = fal
           {canLaunch && (
             <button
               className="btn btn-dark"
-              onClick={() => void window.mdless.launchBuild(plan.file)}
+              onClick={() => void window.mdless.launchBuild(task.file)}
               title="Let the agent build this task and open it for review"
             >
               Launch
@@ -124,7 +124,7 @@ export function PlanView({ plan, project, slugs, planningState, isRenaming = fal
           {canMerge && (
             <button
               className="btn btn-merge"
-              onClick={() => void window.mdless.mergeTask(plan.file)}
+              onClick={() => void window.mdless.mergeTask(task.file)}
               title="Ask the agent to check, resolve conflicts if needed, and merge this PR"
             >
               Merge
@@ -134,15 +134,15 @@ export function PlanView({ plan, project, slugs, planningState, isRenaming = fal
             <button
               className="btn"
               disabled={isRunning}
-              onClick={() => void window.mdless.replan(plan.file)}
+              onClick={() => void window.mdless.replan(task.file)}
               title="Run the planner agent to regenerate this plan"
             >
               {isRunning && !isBuilding && !isMerging ? "Planning…" : "Regenerate plan"}
             </button>
           )}
           <label className="stage-select">
-            {isRunning ? <SpinnerIcon color={spinnerColor} /> : <StatusIcon status={plan.status} />}
-            <select value={plan.status} onChange={(e) => void handleStatusChange(e.target.value as Status)}>
+            {isRunning ? <SpinnerIcon color={spinnerColor} /> : <StatusIcon status={task.status} />}
+            <select value={task.status} onChange={(e) => void handleStatusChange(e.target.value as Status)}>
               {STATUSES.map((s) => (
                 <option key={s} value={s}>
                   {STATUS_LABELS[s]}
@@ -182,10 +182,10 @@ export function PlanView({ plan, project, slugs, planningState, isRenaming = fal
             className="btn"
             onClick={() =>
               void (planningState.kind === "merge"
-                ? window.mdless.mergeTask(plan.file)
+                ? window.mdless.mergeTask(task.file)
                 : planningState.kind === "build"
-                  ? window.mdless.launchBuild(plan.file)
-                  : window.mdless.replan(plan.file))
+                  ? window.mdless.launchBuild(task.file)
+                  : window.mdless.replan(task.file))
             }
           >
             Retry
@@ -196,18 +196,18 @@ export function PlanView({ plan, project, slugs, planningState, isRenaming = fal
       <div className="scroll">
         <article className="plan-doc">
           <div className="plan-meta">
-            {plan.tasksTotal > 0 && (
+            {task.stepsTotal > 0 && (
               <span className="pill">
-                <ProgressRing done={plan.tasksDone} total={plan.tasksTotal} />
-                {plan.tasksDone}/{plan.tasksTotal} steps
+                <ProgressRing done={task.stepsDone} total={task.stepsTotal} />
+                {task.stepsDone}/{task.stepsTotal} steps
               </span>
             )}
-            {plan.pr && (
+            {task.pr && (
               <button
                 className="pill pill-link"
                 onClick={(e) => {
-                  if (e.metaKey || e.ctrlKey) void window.mdless.openExternal(plan.pr!);
-                  else onOpenPr(plan.pr!);
+                  if (e.metaKey || e.ctrlKey) void window.mdless.openExternal(task.pr!);
+                  else onOpenPr(task.pr!);
                 }}
                 title={`View PR description (${window.mdless.platform === "darwin" ? "⌘" : "Ctrl+"}+click to open on GitHub)`}
               >
@@ -215,10 +215,10 @@ export function PlanView({ plan, project, slugs, planningState, isRenaming = fal
               </button>
             )}
             {sourceLabel &&
-              (plan.sourceUrl ? (
+              (task.sourceUrl ? (
                 <button
-                  className={`pill pill-source ${plan.source === "sentry" ? "pill-sentry" : ""}`}
-                  onClick={() => void window.mdless.openExternal(plan.sourceUrl!)}
+                  className={`pill pill-source ${task.source === "sentry" ? "pill-sentry" : ""}`}
+                  onClick={() => void window.mdless.openExternal(task.sourceUrl!)}
                   title={`Open original ${sourceLabel} item in browser`}
                 >
                   {sourceLabel} ↗
@@ -226,17 +226,17 @@ export function PlanView({ plan, project, slugs, planningState, isRenaming = fal
               ) : (
                 <span className="pill">{sourceLabel}</span>
               ))}
-            <span className="plan-updated">Updated {age(plan.updatedAt)}</span>
+            <span className="plan-updated">Updated {age(task.updatedAt)}</span>
           </div>
 
-          {raw !== null && <MarkdownDoc markdown={stripFrontMatter(raw)} contextFile={plan.file} />}
+          {raw !== null && <MarkdownDoc markdown={stripFrontMatter(raw)} contextFile={task.file} />}
 
           {(canPlan || canLaunch || canMerge) && (
             <div className="plan-cta">
               {canPlan && (
                 <button
                   className="btn btn-plan"
-                  onClick={() => void window.mdless.replan(plan.file)}
+                  onClick={() => void window.mdless.replan(task.file)}
                   title="Let the agent inspect the project and write an implementation plan"
                 >
                   Plan
@@ -245,7 +245,7 @@ export function PlanView({ plan, project, slugs, planningState, isRenaming = fal
               {canLaunch && (
                 <button
                   className="btn btn-dark"
-                  onClick={() => void window.mdless.launchBuild(plan.file)}
+                  onClick={() => void window.mdless.launchBuild(task.file)}
                   title="Let the agent build this task and open it for review"
                 >
                   Launch
@@ -254,7 +254,7 @@ export function PlanView({ plan, project, slugs, planningState, isRenaming = fal
               {canMerge && (
                 <button
                   className="btn btn-merge"
-                  onClick={() => void window.mdless.mergeTask(plan.file)}
+                  onClick={() => void window.mdless.mergeTask(task.file)}
                   title="Ask the agent to check, resolve conflicts if needed, and merge this PR"
                 >
                   Merge
@@ -288,7 +288,7 @@ export function PlanView({ plan, project, slugs, planningState, isRenaming = fal
 
       {confirmingDelete && (
         <DeleteTaskDialog
-          plan={plan}
+          task={task}
           isRunning={isRunning}
           onClose={() => setConfirmingDelete(false)}
           onDeleted={onDeleted}

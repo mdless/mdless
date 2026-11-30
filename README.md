@@ -3,11 +3,11 @@
 **Mind less, ship more.** Agent loops and plans from plain Markdown files.
 
 - **[CLI](apps/cli)**: `npx @mdless/cli@latest` runs Claude Code agents written as Markdown files, once, on a loop or on a schedule.
-- **[Desktop app](apps/desktop)**: finds the git repositories on your computer and shows the plans of each project in one list, from the backlog to done. In development.
+- **[Desktop app](apps/desktop)**: finds the git repositories on your computer and shows the tasks of each project in one list, from the backlog to done. In development.
 
-## Plans are Markdown files
+## Tasks are Markdown files
 
-A plan lives in `~/.mdless/projects/<project>/plans/`, outside your repository:
+Each task is one Markdown file in `~/.mdless/projects/<project>/tasks/`, outside your repository. The front matter holds the task fields, and the body is its plan:
 
 ```markdown
 ---
@@ -26,11 +26,11 @@ source: zendesk
 - [ ] Screenshots before and after
 ```
 
-The title, the phases and the tasks come from the Markdown. `status` puts the plan in a stage: `backlog`, `plan`, `build`, `review`, `shipping` or `done`. Edit the file in any editor and the app updates.
+The title, the phases and the steps come from the Markdown. `status` puts the task in a stage: `backlog`, `plan`, `build`, `review`, `shipping` or `done`. Edit the file in any editor and the app updates.
 
 Each project can toggle external sources (`GitHub Issues`, `Sentry`, `Linear`, `Jira`) under `Sources`. Clicking `Sync` runs a read-only Claude session that uses your existing Claude tools and MCP connections — no tokens needed in mdless — to pull open items into `Backlog` with one-click `Plan` → `Launch` → `Merge`.
 
-To delete a task, use `Delete` in the task view, or right-click it in the list. mdless stops its agent and removes the plan and its activity log from `~/.mdless`. Your repository, branch and worktree stay as they are.
+To delete a task, use `Delete` in the task view, or right-click it in the list. mdless stops its agent and removes the task file and its activity log from `~/.mdless`. Your repository, branch and worktree stay as they are.
 
 ## Pull requests with evidence
 

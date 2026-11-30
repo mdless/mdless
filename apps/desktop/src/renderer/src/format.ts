@@ -1,6 +1,6 @@
 // Kept here instead of imported from @mdless/core: the core reads files with
 // node:fs, which does not exist in the window.
-import type { Plan, Project, SourceKind } from "../../shared/api";
+import type { Task, Project, SourceKind } from "../../shared/api";
 
 export const NO_PROJECT_SLUG = "no-project";
 export const NO_PROJECT: Project = {
@@ -65,20 +65,20 @@ export function enabledProjectSources(project: Pick<Project, "github" | "sources
   return project.github ? ["github"] : [];
 }
 
-export function formatSourceLabel(plan: Pick<Plan, "source" | "sourceId" | "sourceUrl">): string | null {
-  if (!plan.source) return null;
-  if (plan.source === "github") {
-    const num = plan.sourceId?.match(/#(\d+)$/)?.[1] ?? plan.sourceUrl?.match(/\/issues\/(\d+)/)?.[1];
+export function formatSourceLabel(task: Pick<Task, "source" | "sourceId" | "sourceUrl">): string | null {
+  if (!task.source) return null;
+  if (task.source === "github") {
+    const num = task.sourceId?.match(/#(\d+)$/)?.[1] ?? task.sourceUrl?.match(/\/issues\/(\d+)/)?.[1];
     return num ? `GitHub #${num}` : "GitHub";
   }
-  if (plan.source === "sentry") return "Sentry";
-  if (plan.source === "linear") {
-    const key = plan.sourceId?.replace(/^linear:/, "");
+  if (task.source === "sentry") return "Sentry";
+  if (task.source === "linear") {
+    const key = task.sourceId?.replace(/^linear:/, "");
     return key ? `Linear ${key}` : "Linear";
   }
-  if (plan.source === "jira") {
-    const key = plan.sourceId?.replace(/^jira:/, "");
+  if (task.source === "jira") {
+    const key = task.sourceId?.replace(/^jira:/, "");
     return key ? `Jira ${key}` : "Jira";
   }
-  return plan.source;
+  return task.source;
 }

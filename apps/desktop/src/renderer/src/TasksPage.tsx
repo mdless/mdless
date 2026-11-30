@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
-import type { Plan, PlanImage, PlanningStatus, Project } from "../../shared/api";
+import type { Task, TaskImage, PlanningStatus, Project } from "../../shared/api";
 import {
   NO_PROJECT,
   NO_PROJECT_SLUG,
@@ -18,32 +18,32 @@ import { ProgressRing, SpinnerIcon, StatusIcon, SyncIcon } from "./icons";
 type Props = {
   projects: Project[];
   project: Project | null;
-  plans: Plan[];
+  tasks: Task[];
   planning: Record<string, PlanningStatus>;
   renaming: Set<string>;
   onRegenerateTitle: (file: string) => void;
   onOpenSources?: () => void;
-  onOpenPlan: (plan: Plan) => void;
+  onOpenTask: (task: Task) => void;
   onOpenPr: (url: string) => void;
 };
 
-export function PlansPage({
+export function TasksPage({
   projects,
   project,
-  plans,
+  tasks,
   planning,
   renaming,
   onRegenerateTitle,
   onOpenSources,
-  onOpenPlan,
+  onOpenTask,
   onOpenPr,
 }: Props) {
   const [collapsed, setCollapsed] = useState<Set<Status>>(new Set(["done"]));
   const [creating, setCreating] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncNote, setSyncNote] = useState<{ text: string; isError?: boolean } | null>(null);
-  const [menu, setMenu] = useState<{ plan: Plan; x: number; y: number } | null>(null);
-  const [deleting, setDeleting] = useState<Plan | null>(null);
+  const [menu, setMenu] = useState<{ task: Task; x: number; y: number } | null>(null);
+  const [deleting, setDeleting] = useState<Task | null>(null);
   const syncTimerRef = useRef<number | null>(null);
   const names = new Map<string, string>([
     [NO_PROJECT_SLUG, NO_PROJECT.name],
@@ -145,11 +145,11 @@ export function PlansPage({
       </div>
 
       <div className="scroll">
-        {plans.length === 0 ? (
+        {tasks.length === 0 ? (
           <EmptyState onCreate={() => setCreating(true)} />
         ) : (
           STATUSES.map((status) => {
-            const group = plans.filter((plan) => plan.status === status);
+            const group = tasks.filter((task) => task.status === status);
             const isCollapsed = collapsed.has(status) || group.length === 0;
             return (
               <section key={status}>
@@ -160,19 +160,19 @@ export function PlansPage({
                   {STATUS_HINTS[status] && <span className="hint">{STATUS_HINTS[status]}</span>}
                 </button>
                 {!isCollapsed &&
-                  group.map((plan) => (
+                  group.map((task) => (
                     <TaskRow
-                      key={plan.file}
-                      plan={plan}
-                      planningState={planning[plan.file] ?? null}
-                      isRenaming={renaming.has(plan.file)}
-                      projectName={project ? null : (names.get(plan.project) ?? plan.project)}
-                      color={plan.project === NO_PROJECT_SLUG ? "var(--muted)" : projectColor(plan.project, slugs)}
-                      onOpen={() => onOpenPlan(plan)}
+                      key={task.file}
+                      task={task}
+                      planningState={planning[task.file] ?? null}
+                      isRenaming={renaming.has(task.file)}
+                      projectName={project ? null : (names.get(task.project) ?? task.project)}
+                      color={task.project === NO_PROJECT_SLUG ? "var(--muted)" : projectColor(task.project, slugs)}
+                      onOpen={() => onOpenTask(task)}
                       onOpenPr={onOpenPr}
                       onContextMenu={(x, y) =>
                         setMenu({
-                          plan,
+                          task,
                           x: Math.min(x, window.innerWidth - 188),
                           y: Math.min(y, window.innerHeight - 96),
                         })
@@ -188,20 +188,20 @@ export function PlansPage({
       {menu && (
         <div className="ctx-menu" style={{ left: menu.x, top: menu.y }} onPointerDown={(e) => e.stopPropagation()}>
           <button
-            disabled={renaming.has(menu.plan.file)}
+            disabled={renaming.has(menu.task.file)}
             onClick={() => {
-              const file = menu.plan.file;
+              const file = menu.task.file;
               setMenu(null);
               onRegenerateTitle(file);
             }}
           >
-            {renaming.has(menu.plan.file) ? "Picking a title…" : "Regenerate title"}
+            {renaming.has(menu.task.file) ? "Picking a title…" : "Regenerate title"}
           </button>
           <div className="ctx-sep" />
           <button
             className="danger"
             onClick={() => {
-              setDeleting(menu.plan);
+              setDeleting(menu.task);
               setMenu(null);
             }}
           >
@@ -212,7 +212,7 @@ export function PlansPage({
 
       {deleting && (
         <DeleteTaskDialog
-          plan={deleting}
+          task={deleting}
           isRunning={planning[deleting.file]?.status === "running"}
           onClose={() => setDeleting(null)}
         />
@@ -236,7 +236,7 @@ function prLabel(url: string): string {
 }
 
 function TaskRow({
-  plan,
+  task,
   planningState,
   isRenaming,
   projectName,
@@ -245,7 +245,7 @@ function TaskRow({
   onOpenPr,
   onContextMenu,
 }: {
-  plan: Plan;
+  task: Task;
   planningState: PlanningStatus | null;
   isRenaming: boolean;
   projectName: string | null;
@@ -258,12 +258,12 @@ function TaskRow({
   const isBuilding = isRunning && planningState.kind === "build";
   const isMerging = isRunning && planningState.kind === "merge";
   const isError = planningState?.status === "error";
-  const canPlan = plan.status === "backlog" && !isRunning;
-  const canLaunch = plan.status === "plan" && plan.tasksTotal > 0 && !isRunning;
-  const canMerge = (plan.status === "review" || plan.status === "shipping") && Boolean(plan.pr) && !isRunning;
+  const canPlan = task.status === "backlog" && !isRunning;
+  const canLaunch = task.status === "plan" && task.stepsTotal > 0 && !isRunning;
+  const canMerge = (task.status === "review" || task.status === "shipping") && Boolean(task.pr) && !isRunning;
   const spinnerColor = isMerging ? "#0070f3" : isBuilding ? "#d97706" : "#7c3aed";
   const showRenamingPill = isRenaming && !(isRunning && planningState?.detail === "Picking a title…");
-  const sourceLabel = formatSourceLabel(plan);
+  const sourceLabel = formatSourceLabel(task);
 
   return (
     <div
@@ -281,14 +281,14 @@ function TaskRow({
           onOpen();
         }
       }}
-      title={plan.file}
+      title={task.file}
     >
       {isRunning ? (
         <SpinnerIcon color={spinnerColor} />
       ) : isRenaming ? (
         <SpinnerIcon color="#7c3aed" />
       ) : (
-        <StatusIcon status={plan.status} />
+        <StatusIcon status={task.status} />
       )}
       <div className="title-wrap">
         {projectName && (
@@ -297,7 +297,7 @@ function TaskRow({
             {projectName}
           </span>
         )}
-        <span className={`title ${isRenaming ? "is-renaming" : ""}`}>{plan.title}</span>
+        <span className={`title ${isRenaming ? "is-renaming" : ""}`}>{task.title}</span>
         {showRenamingPill && (
           <span className="pill pill-planning pill-renaming">
             <SpinnerIcon color="#7c3aed" />
@@ -316,26 +316,26 @@ function TaskRow({
             {planningState.kind === "merge" ? "Merge failed" : planningState.kind === "build" ? "Build failed" : "Plan failed"}
           </span>
         )}
-        {plan.pr && (
+        {task.pr && (
           <button
             className="pill pill-link"
             onClick={(e) => {
               e.stopPropagation();
-              if (e.metaKey || e.ctrlKey) void window.mdless.openExternal(plan.pr!);
-              else onOpenPr(plan.pr!);
+              if (e.metaKey || e.ctrlKey) void window.mdless.openExternal(task.pr!);
+              else onOpenPr(task.pr!);
             }}
             title={`View PR description (${window.mdless.platform === "darwin" ? "⌘" : "Ctrl+"}+click to open on GitHub)`}
           >
-            {prLabel(plan.pr)}
+            {prLabel(task.pr)}
           </button>
         )}
-        {sourceLabel && plan.source !== "manual" && (
-          plan.sourceUrl ? (
+        {sourceLabel && task.source !== "manual" && (
+          task.sourceUrl ? (
             <button
-              className={`pill pill-source ${plan.source === "sentry" ? "pill-sentry" : ""}`}
+              className={`pill pill-source ${task.source === "sentry" ? "pill-sentry" : ""}`}
               onClick={(e) => {
                 e.stopPropagation();
-                void window.mdless.openExternal(plan.sourceUrl!);
+                void window.mdless.openExternal(task.sourceUrl!);
               }}
               title={`Open original ${sourceLabel} item in browser`}
             >
@@ -345,11 +345,11 @@ function TaskRow({
             <span className="pill">{sourceLabel}</span>
           )
         )}
-        {!isRunning && plan.phases.length > 1 && <span className="pill">{plan.phases.length} phases</span>}
-        {!isRunning && plan.tasksTotal > 0 && (
+        {!isRunning && task.phases.length > 1 && <span className="pill">{task.phases.length} phases</span>}
+        {!isRunning && task.stepsTotal > 0 && (
           <span className="pill">
-            <ProgressRing done={plan.tasksDone} total={plan.tasksTotal} />
-            {plan.tasksDone}/{plan.tasksTotal}
+            <ProgressRing done={task.stepsDone} total={task.stepsTotal} />
+            {task.stepsDone}/{task.stepsTotal}
           </span>
         )}
         {canPlan && (
@@ -357,7 +357,7 @@ function TaskRow({
             className="btn-launch btn-plan"
             onClick={(e) => {
               e.stopPropagation();
-              void window.mdless.replan(plan.file);
+              void window.mdless.replan(task.file);
             }}
             title="Let the agent inspect the project and write an implementation plan"
           >
@@ -369,7 +369,7 @@ function TaskRow({
             className="btn-launch"
             onClick={(e) => {
               e.stopPropagation();
-              void window.mdless.launchBuild(plan.file);
+              void window.mdless.launchBuild(task.file);
             }}
             title="Let the agent build this task and open it for review"
           >
@@ -381,17 +381,17 @@ function TaskRow({
             className="btn-launch btn-merge"
             onClick={(e) => {
               e.stopPropagation();
-              void window.mdless.mergeTask(plan.file);
+              void window.mdless.mergeTask(task.file);
             }}
             title="Ask the agent to check, resolve conflicts if needed, and merge this PR"
           >
             Merge
           </button>
         )}
-        {!isRunning && !canPlan && !canLaunch && !canMerge && plan.source === "manual" && (
-          <span className="pill">{plan.source}</span>
+        {!isRunning && !canPlan && !canLaunch && !canMerge && task.source === "manual" && (
+          <span className="pill">{task.source}</span>
         )}
-        <span className="age">{age(plan.updatedAt)}</span>
+        <span className="age">{age(task.updatedAt)}</span>
       </div>
     </div>
   );
@@ -415,7 +415,7 @@ function EmptyState({ onCreate }: { onCreate: () => void }) {
   );
 }
 
-type PastedImage = PlanImage & { id: string; previewUrl: string };
+type PastedImage = TaskImage & { id: string; previewUrl: string };
 
 function NewTaskDialog({
   projects,
@@ -505,8 +505,8 @@ function NewTaskDialog({
     if (!prompt.trim() || submitting) return;
     setSubmitting(true);
     try {
-      const payload: PlanImage[] = images.map(({ name, mimeType, data }) => ({ name, mimeType, data }));
-      await window.mdless.createPlan(fixedProject?.slug ?? project, prompt.trim(), payload.length > 0 ? payload : undefined);
+      const payload: TaskImage[] = images.map(({ name, mimeType, data }) => ({ name, mimeType, data }));
+      await window.mdless.createTask(fixedProject?.slug ?? project, prompt.trim(), payload.length > 0 ? payload : undefined);
       onClose();
     } finally {
       setSubmitting(false);
