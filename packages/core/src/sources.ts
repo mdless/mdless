@@ -252,23 +252,23 @@ export async function runClaudeSourceSync(
       "--allowedTools",
       "Bash(gh issue list *)",
       "Bash(gh issue view *)",
-      "mcp__github__*",
-      "mcp__sentry__*",
-      "mcp__linear__*",
-      "mcp__jira__*",
+      "mcp__github__*list*",
+      "mcp__github__*get*",
+      "mcp__github__*search*",
+      "mcp__sentry__*list*",
+      "mcp__sentry__*get*",
+      "mcp__sentry__*search*",
+      "mcp__sentry__*find*",
+      "mcp__linear__*list*",
+      "mcp__linear__*get*",
+      "mcp__linear__*search*",
+      "mcp__jira__*list*",
+      "mcp__jira__*get*",
+      "mcp__jira__*search*",
       "--disallowedTools",
       "Edit",
       "Write",
       "NotebookEdit",
-      "mcp__*__*create*",
-      "mcp__*__*update*",
-      "mcp__*__*delete*",
-      "mcp__*__*edit*",
-      "mcp__*__*close*",
-      "mcp__*__*comment*",
-      "mcp__*__*assign*",
-      "mcp__*__*resolve*",
-      "mcp__*__*merge*",
       "--no-session-persistence",
       "--output-format",
       "json",
@@ -289,6 +289,8 @@ export type SyncSourcesOptions = {
   home?: string;
   env?: NodeJS.ProcessEnv;
   canRemove?: (planFile: string) => boolean;
+  // Optional per-file lock/serializer so stale deletion never races with starting a planner run.
+  withPlanLock?: <T>(planFile: string, fn: () => Promise<T>) => Promise<T>;
   runSync?: (
     project: Project,
     enabledSources: SourceKind[],
@@ -343,23 +345,28 @@ export async function syncProjectSources(project: Project, options?: SyncSources
   }
 
   // Only remove stale Backlog tasks from sources that synced cleanly without errors.
-  // Re-read each file immediately before deleting so tasks moved out of Backlog
-  // or started by the user while Claude was running are never deleted.
+  // Serialize per-file with any active task transitions and revalidate immediately
+  // before deleting so a newly started planner run can never lose its file.
   const failedSources = new Set(payload.errors.map((e) => e.source.toLowerCase()));
   const removed: string[] = [];
+  const runLocked = options?.withPlanLock ?? (<T>(_file: string, fn: () => Promise<T>) => fn());
   for (const staleId of payload.staleSourceIds) {
     const plan = backlogBySourceId.get(staleId);
     if (!plan) continue;
     if (plan.source && failedSources.has(plan.source.toLowerCase())) continue;
-    if (options?.canRemove && !options.canRemove(plan.file)) continue;
-    try {
-      const fresh = parsePlan(await readFile(plan.file, "utf8"));
-      if (fresh.status !== "backlog" || fresh.sourceId !== staleId) continue;
-    } catch {
-      continue;
-    }
-    await deletePlan(plan.file, home);
-    removed.push(plan.file);
+    const deleted = await runLocked(plan.file, async () => {
+      if (options?.canRemove && !options.canRemove(plan.file)) return false;
+      try {
+        const fresh = parsePlan(await readFile(plan.file, "utf8"));
+        if (fresh.status !== "backlog" || fresh.sourceId !== staleId) return false;
+      } catch {
+        return false;
+      }
+      if (options?.canRemove && !options.canRemove(plan.file)) return false;
+      await deletePlan(plan.file, home);
+      return true;
+    });
+    if (deleted) removed.push(plan.file);
   }
 
   const imported: string[] = [];

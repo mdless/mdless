@@ -59,6 +59,17 @@ function windowBackground(): string {
 }
 let watcher: FSWatcher | null = null;
 let syncQueue: Promise<unknown> = Promise.resolve();
+const planLocks = new Map<string, Promise<unknown>>();
+
+function withPlanLock<T>(planFile: string, fn: () => Promise<T>): Promise<T> {
+  const prev = planLocks.get(planFile) ?? Promise.resolve();
+  const next = prev.then(fn, fn);
+  const cleanup = next.finally(() => {
+    if (planLocks.get(planFile) === cleanup) planLocks.delete(planFile);
+  });
+  planLocks.set(planFile, cleanup);
+  return next;
+}
 
 function cliEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
@@ -76,6 +87,7 @@ function runSourcesSync(projectSlug?: string): Promise<SyncSourcesResult> {
     syncAllProjectSources({
       projectSlug: target,
       env: cliEnv(),
+      withPlanLock,
       canRemove: (file) => !getPlanningSnapshot()[file],
     }),
   );
@@ -152,11 +164,15 @@ ipcMain.handle("mdless:createPlan", async (_event, project: string, prompt: stri
 });
 ipcMain.handle("mdless:replan", async (_event, file: string) => {
   const safe = assertInsideHome(file);
-  const raw = await readFile(safe, "utf8");
-  const { body } = parseFrontMatter(raw);
-  const projectSlug = basename(dirname(dirname(safe)));
-  const target = await resolveProjectPath(projectSlug);
-  void runPlanner({ planFile: safe, projectPath: target.path, prompt: body.trim(), isNoProject: target.isNoProject });
+  await withPlanLock(safe, async () => {
+    const raw = await readFile(safe, "utf8");
+    const { body } = parseFrontMatter(raw);
+    const projectSlug = basename(dirname(dirname(safe)));
+    const target = await resolveProjectPath(projectSlug);
+    // Reserve the run status synchronously before releasing the plan lock so a
+    // concurrent stale-ticket deletion cannot delete this file after the lock releases.
+    void runPlanner({ planFile: safe, projectPath: target.path, prompt: body.trim(), isNoProject: target.isNoProject });
+  });
 });
 ipcMain.handle("mdless:regenerateTitle", async (_event, file: string) => {
   const safe = assertInsideHome(file);

@@ -486,13 +486,29 @@ describe("syncLocalDefaultBranch", () => {
     expect(dirty.worktreeSkipReason).toBe("dirty");
     expect(await readFile(join(wt, "wip.txt"), "utf8")).toBe("uncommitted\n");
 
-    // 3) Unpushed commit while remote branch still exists: preserved.
+    // 3) Unpushed commit even AFTER remote branch was deleted by PR merge: preserved when HEAD !== mergedHeadSha.
+    const mergedSha = await gitCmd(wt, ["rev-parse", "HEAD"]);
+    await gitCmd(wt, ["push", "origin", "--delete", "mdless/dirty-task"]);
     await gitCmd(wt, ["add", "wip.txt"]);
     await gitCmd(wt, ["commit", "-m", "local unpushed work"]);
-    const unpushed = await syncLocalDefaultBranch(repo, { worktreePath: wt, mergedBranch: "mdless/dirty-task" });
+    const unpushed = await syncLocalDefaultBranch(repo, {
+      worktreePath: wt,
+      mergedBranch: "mdless/dirty-task",
+      mergedHeadSha: mergedSha,
+    });
     expect(unpushed.worktreeRemoved).toBe(false);
     expect(unpushed.worktreeSkipReason).toBe("unpushed");
     await access(wt);
+
+    // 4) Once mergedHeadSha matches the local tip, cleanup removes the worktree and branch cleanly.
+    const latestSha = await gitCmd(wt, ["rev-parse", "HEAD"]);
+    const cleaned = await syncLocalDefaultBranch(repo, {
+      worktreePath: wt,
+      mergedBranch: "mdless/dirty-task",
+      mergedHeadSha: latestSha,
+    });
+    expect(cleaned.worktreeRemoved).toBe(true);
+    await expect(access(wt)).rejects.toThrow();
   });
 
   test("rebases cleanly when local main has unpushed commits", async () => {

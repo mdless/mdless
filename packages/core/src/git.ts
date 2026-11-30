@@ -77,6 +77,7 @@ export async function syncLocalDefaultBranch(
   options?: {
     worktreePath?: string | null;
     mergedBranch?: string | null;
+    mergedHeadSha?: string | null;
     defaultBranch?: string | null;
     env?: NodeJS.ProcessEnv;
   },
@@ -113,17 +114,32 @@ export async function syncLocalDefaultBranch(
         if (wtDirty.length > 0) {
           worktreeSkipReason = "dirty";
         } else {
-          // If the remote tracking branch still exists, make sure no unpushed local commits would be lost.
-          let hasUnpushed = false;
-          try {
-            await runGit(repoPath, ["show-ref", "--verify", "--quiet", `refs/remotes/origin/${expectedBranch}`], env);
-            const ahead = await runGit(wt, ["rev-list", "--count", `refs/remotes/origin/${expectedBranch}..HEAD`], env);
-            if (Number(ahead) > 0) hasUnpushed = true;
-          } catch {
-            // Remote branch already deleted by PR merge.
+          // Verify the local branch tip contains no unpushed commits beyond what was merged.
+          const wtHead = await runGit(wt, ["rev-parse", "HEAD"], env).catch(() => "");
+          let verifiedMerged = false;
+          if (options.mergedHeadSha) {
+            if (wtHead && wtHead === options.mergedHeadSha) {
+              verifiedMerged = true;
+            } else if (wtHead) {
+              try {
+                await runGit(wt, ["merge-base", "--is-ancestor", wtHead, options.mergedHeadSha], env);
+                verifiedMerged = true;
+              } catch {}
+            }
+          } else {
+            // Without an explicit PR head SHA, only treat the tip as safe if it is already
+            // an ancestor of origin/<defaultBranch> or still-present origin/<expectedBranch>.
+            for (const ref of [`refs/remotes/origin/${defaultBranch}`, `refs/remotes/origin/${expectedBranch}`]) {
+              try {
+                await runGit(repoPath, ["show-ref", "--verify", "--quiet", ref], env);
+                await runGit(wt, ["merge-base", "--is-ancestor", wtHead, ref], env);
+                verifiedMerged = true;
+                break;
+              } catch {}
+            }
           }
 
-          if (hasUnpushed) {
+          if (!verifiedMerged) {
             worktreeSkipReason = "unpushed";
           } else {
             try {

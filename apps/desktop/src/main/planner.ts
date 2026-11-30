@@ -393,9 +393,11 @@ export async function runPlanner(params: {
   if (runs.get(planFile)?.status === "running") return;
   const control = startControl(planFile);
   const startedAt = Date.now();
-  await appendLog(planFile, { at: startedAt, kind: "status", text: "Picking a short title…" });
+  // Mark running synchronously before any await so concurrent sync reconciliation
+  // sees the active planner run immediately.
   runs.set(planFile, { kind: "plan", status: "running", detail: "Picking a title…", startedAt });
   emit();
+  await appendLog(planFile, { at: startedAt, kind: "status", text: "Picking a short title…" });
 
   try {
     const existingRaw = await readFile(planFile, "utf8");
@@ -710,30 +712,24 @@ export async function runBuilder(params: {
   }
 }
 
-async function isPrMerged(url: string): Promise<boolean> {
+async function readPrMergeState(url: string): Promise<{ merged: boolean; headRefOid: string | null }> {
   try {
-    const { stdout } = await execFileAsync("gh", ["pr", "view", url, "--json", "state", "-q", ".state"], {
+    const { stdout } = await execFileAsync("gh", ["pr", "view", url, "--json", "state,headRefOid"], {
       env: buildEnv(),
       timeout: 15_000,
     });
-    return stdout.trim().toUpperCase() === "MERGED";
+    const parsed = JSON.parse(stdout) as { state?: string; headRefOid?: string };
+    return {
+      merged: (parsed.state ?? "").toUpperCase() === "MERGED",
+      headRefOid: typeof parsed.headRefOid === "string" && parsed.headRefOid.trim() ? parsed.headRefOid.trim() : null,
+    };
   } catch {
-    return false;
+    return { merged: false, headRefOid: null };
   }
 }
 
 async function detectAuthoritativeDefaultBranch(projectPath: string, prUrl: string): Promise<string | null> {
-  try {
-    const { stdout } = await execFileAsync("gh", ["repo", "view", "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"], {
-      cwd: projectPath,
-      env: buildEnv(),
-      timeout: 15_000,
-    });
-    const name = stdout.trim();
-    if (name) return name;
-  } catch {
-    // Fall back to git remote HEAD resolution.
-  }
+  // Query the PR's repository first so fork checkouts don't pick the fork's default branch.
   const repoMatch = prUrl.match(/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/pull\/\d+/);
   if (repoMatch) {
     try {
@@ -745,6 +741,17 @@ async function detectAuthoritativeDefaultBranch(projectPath: string, prUrl: stri
       const name = stdout.trim();
       if (name) return name;
     } catch {}
+  }
+  try {
+    const { stdout } = await execFileAsync("gh", ["repo", "view", "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"], {
+      cwd: projectPath,
+      env: buildEnv(),
+      timeout: 15_000,
+    });
+    const name = stdout.trim();
+    if (name) return name;
+  } catch {
+    // Fall back to git remote HEAD resolution.
   }
   return resolveDefaultBranch(projectPath, buildEnv());
 }
@@ -783,10 +790,10 @@ export async function runMerger(params: {
 
     // If the PR is already merged (e.g. resuming post-merge cleanup after a restart),
     // skip launching the merge agent and go straight to syncing and marking Done.
-    let merged = await isPrMerged(prUrl);
+    let prState = await readPrMergeState(prUrl);
     checkStopped(control);
 
-    if (!merged) {
+    if (!prState.merged) {
       const targetGuidance = defaultBranch
         ? `If the PR targets a stale/deleted base branch instead of the repository's default branch (\`${defaultBranch}\`), retarget it with \`gh pr edit ${prUrl} --base ${defaultBranch}\` and rebase/resolve any merge conflicts cleanly in ${cwd}.`
         : `If the PR targets a stale/deleted base branch instead of the repository's default branch, retarget it to the default branch and rebase/resolve any merge conflicts cleanly in ${cwd}.`;
@@ -813,8 +820,8 @@ The builder approved this task and clicked Merge. Your job is to get Pull Reques
       });
       checkStopped(control);
 
-      merged = await isPrMerged(prUrl);
-      if (!merged) {
+      prState = await readPrMergeState(prUrl);
+      if (!prState.merged) {
         throw new Error("The agent finished, but the pull request is not merged yet.");
       }
     }
@@ -824,6 +831,7 @@ The builder approved this task and clicked Merge. Your job is to get Pull Reques
     const sync = await syncLocalDefaultBranch(projectPath, {
       worktreePath,
       mergedBranch,
+      mergedHeadSha: prState.headRefOid,
       defaultBranch,
       env: buildEnv(),
     });
@@ -871,7 +879,7 @@ The builder approved this task and clicked Merge. Your job is to get Pull Reques
   } catch (err) {
     if (control.stopped) return;
     // If the PR is still open, restore Review so the task is never stuck in Shipping.
-    const stillOpen = !(await isPrMerged(prUrl).catch(() => false));
+    const stillOpen = !(await readPrMergeState(prUrl).then((s) => s.merged).catch(() => false));
     if (stillOpen) {
       try {
         const latestRaw = await readFile(planFile, "utf8");
