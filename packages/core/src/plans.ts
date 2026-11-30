@@ -1,5 +1,5 @@
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { mdlessHome, projectsDir } from "./home.ts";
 import { listProjects, slugify } from "./projects.ts";
 
@@ -157,4 +157,75 @@ export async function createPlan(project: string, title: string, homeOrOptions?:
     { flag: "wx" },
   );
   return file;
+}
+
+function mimeFromExt(filePath: string): string {
+  switch (extname(filePath).toLowerCase()) {
+    case ".jpg":
+    case ".jpeg":
+      return "image/jpeg";
+    case ".webp":
+      return "image/webp";
+    case ".gif":
+      return "image/gif";
+    case ".svg":
+      return "image/svg+xml";
+    default:
+      return "image/png";
+  }
+}
+
+// Updates (or inserts) the "status" field in a plan's front matter.
+export function updatePlanStatus(content: string, status: Status): string {
+  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  if (!match) return `---\nstatus: ${status}\n---\n\n${content}`;
+  const fm = match[1];
+  const updated = /^status\s*:.*$/m.test(fm) ? fm.replace(/^status\s*:.*$/m, `status: ${status}`) : `status: ${status}\n${fm}`;
+  return `---\n${updated}\n---${content.slice(match[0].length)}`;
+}
+
+// Flips the Nth task checkbox (0-based) in a plan's Markdown body.
+export function togglePlanTask(content: string, taskIndex: number): string {
+  const { body } = parseFrontMatter(content);
+  const offset = content.length - body.length;
+  const lines = body.split(/\r?\n/);
+  let seen = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^(\s*[-*]\s+\[)([ xX])(\]\s+.*)$/);
+    if (!m) continue;
+    if (seen === taskIndex) {
+      lines[i] = `${m[1]}${m[2] === " " ? "x" : " "}${m[3]}`;
+      break;
+    }
+    seen++;
+  }
+  return content.slice(0, offset) + lines.join("\n");
+}
+
+// Saves an image into <plans>/assets/<plan-slug>-<n>.<ext> and returns the relative Markdown path.
+export async function savePlanImage(planFile: string, image: PlanImage): Promise<string> {
+  const planDir = dirname(planFile);
+  const slug = basename(planFile, ".md");
+  const assetsDir = join(planDir, "assets");
+  await mkdir(assetsDir, { recursive: true });
+  const existing = new Set(await readdir(assetsDir).catch(() => [] as string[]));
+  const ext = imageExtension(image.mimeType);
+  let i = 1;
+  while ([...existing].some((f) => f.startsWith(`${slug}-${i}.`))) i++;
+  const assetName = `${slug}-${i}.${ext}`;
+  await writeFile(join(assetsDir, assetName), image.data);
+  return `assets/${assetName}`;
+}
+
+// Safely reads an asset referenced relative to a plan file (stays inside the plan's folder).
+export async function readPlanAsset(planFile: string, relativePath: string): Promise<{ mimeType: string; data: Uint8Array } | null> {
+  const base = resolve(dirname(planFile));
+  const target = resolve(base, relativePath);
+  if (target !== base && !target.startsWith(base + sep)) return null;
+  try {
+    const buf = await readFile(target);
+    return { mimeType: mimeFromExt(target), data: new Uint8Array(buf) };
+  } catch {
+    return null;
+  }
 }

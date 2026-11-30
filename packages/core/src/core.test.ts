@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findGitRepos } from "./discover.ts";
 import { githubSlug } from "./git.ts";
-import { createPlan, listPlans, parsePlan } from "./plans.ts";
+import { createPlan, listPlans, parsePlan, readPlanAsset, savePlanImage, togglePlanTask, updatePlanStatus } from "./plans.ts";
 import { addProject, listProjects, removeProject } from "./projects.ts";
 
 let dir: string;
@@ -158,6 +158,23 @@ describe("plans", () => {
     expect(new Uint8Array(await readFile(join(home, "projects", "app", "plans", "assets", "fix-modal-layout-1.png")))).toEqual(png);
     expect(new Uint8Array(await readFile(join(home, "projects", "app", "plans", "assets", "fix-modal-layout-2.jpg")))).toEqual(jpg);
     expect((await listPlans(home)).length).toBe(1);
+
+    const addedPath = await savePlanImage(file, { mimeType: "image/png", data: png });
+    expect(addedPath).toBe("assets/fix-modal-layout-3.png");
+    const asset = await readPlanAsset(file, addedPath);
+    expect(asset?.mimeType).toBe("image/png");
+    expect(asset?.data).toEqual(png);
+    expect(await readPlanAsset(file, "../../../etc/passwd")).toBeNull();
+  });
+
+  test("updates status and toggles task checkboxes in markdown", () => {
+    const raw = "---\nstatus: backlog\nsource: manual\n---\n\n# Demo\n\n- [ ] First\n- [x] Second\n";
+    expect(updatePlanStatus(raw, "build")).toContain("status: build");
+    expect(updatePlanStatus("# No front matter\n", "plan")).toMatch(/^---\nstatus: plan\n---/);
+    const flipped = togglePlanTask(raw, 0);
+    expect(flipped).toContain("- [x] First");
+    expect(flipped).toContain("- [x] Second");
+    expect(togglePlanTask(flipped, 1)).toContain("- [ ] Second");
   });
 
   test("returns nothing when the mdless home does not exist", async () => {

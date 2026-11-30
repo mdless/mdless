@@ -1,9 +1,27 @@
-import { addProject, createPlan, findGitRepos, listPlans, listProjects, mdlessHome, removeProject, type PlanImage } from "@mdless/core";
+import {
+  addProject,
+  createPlan,
+  findGitRepos,
+  listPlans,
+  listProjects,
+  mdlessHome,
+  readPlanAsset,
+  removeProject,
+  savePlanImage,
+  type PlanImage,
+} from "@mdless/core";
 import { BrowserWindow, app, ipcMain, shell } from "electron";
 import { watch, type FSWatcher } from "node:fs";
-import { mkdir } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join, resolve, sep } from "node:path";
 import icon from "../../resources/icon.png?asset";
+
+function assertInsideHome(file: string): string {
+  const home = resolve(mdlessHome());
+  const target = resolve(file);
+  if (target !== home && !target.startsWith(home + sep)) throw new Error("Refused path outside mdless home");
+  return target;
+}
 
 let window: BrowserWindow | null = null;
 let watcher: FSWatcher | null = null;
@@ -51,6 +69,12 @@ ipcMain.handle("mdless:removeProject", (_event, slug: string) => removeProject(s
 ipcMain.handle("mdless:listPlans", () => listPlans());
 ipcMain.handle("mdless:createPlan", (_event, project: string, title: string, images?: PlanImage[]) =>
   createPlan(project, title, { images }),
+);
+ipcMain.handle("mdless:readPlan", (_event, file: string) => readFile(assertInsideHome(file), "utf8"));
+ipcMain.handle("mdless:writePlan", (_event, file: string, content: string) => writeFile(assertInsideHome(file), content, "utf8"));
+ipcMain.handle("mdless:addPlanImage", (_event, file: string, image: PlanImage) => savePlanImage(assertInsideHome(file), image));
+ipcMain.handle("mdless:readPlanAsset", (_event, file: string, relativePath: string) =>
+  readPlanAsset(assertInsideHome(file), relativePath),
 );
 ipcMain.handle("mdless:openFile", async (_event, file: string) => {
   const error = await shell.openPath(file);

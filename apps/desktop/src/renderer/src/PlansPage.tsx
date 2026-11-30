@@ -7,9 +7,10 @@ type Props = {
   projects: Project[];
   project: Project | null;
   plans: Plan[];
+  onOpenPlan: (plan: Plan) => void;
 };
 
-export function PlansPage({ projects, project, plans }: Props) {
+export function PlansPage({ projects, project, plans, onOpenPlan }: Props) {
   const [collapsed, setCollapsed] = useState<Set<Status>>(new Set(["done"]));
   const [creating, setCreating] = useState(false);
   const names = new Map(projects.map((p) => [p.slug, p.name]));
@@ -57,6 +58,7 @@ export function PlansPage({ projects, project, plans }: Props) {
                       plan={plan}
                       projectName={project ? null : (names.get(plan.project) ?? plan.project)}
                       color={projectColor(plan.project, slugs)}
+                      onOpen={() => onOpenPlan(plan)}
                     />
                   ))}
               </section>
@@ -77,9 +79,9 @@ export function PlansPage({ projects, project, plans }: Props) {
   );
 }
 
-function PlanRow({ plan, projectName, color }: { plan: Plan; projectName: string | null; color: string }) {
+function PlanRow({ plan, projectName, color, onOpen }: { plan: Plan; projectName: string | null; color: string; onOpen: () => void }) {
   return (
-    <button className="row" onClick={() => window.mdless.openFile(plan.file)} title={plan.file}>
+    <button className="row" onClick={onOpen} title={plan.file}>
       <StatusIcon status={plan.status} />
       <div className="title-wrap">
         {projectName && (
