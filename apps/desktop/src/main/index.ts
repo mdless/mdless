@@ -64,9 +64,16 @@ const planLocks = new Map<string, Promise<unknown>>();
 function withPlanLock<T>(planFile: string, fn: () => Promise<T>): Promise<T> {
   const prev = planLocks.get(planFile) ?? Promise.resolve();
   const next = prev.then(fn, fn);
-  const cleanup = next.finally(() => {
-    if (planLocks.get(planFile) === cleanup) planLocks.delete(planFile);
-  });
+  // Swallow rejection on the lock chain so cleanup never triggers an unhandledRejection;
+  // callers still receive the rejection through `next`.
+  const cleanup = next
+    .then(
+      () => {},
+      () => {},
+    )
+    .finally(() => {
+      if (planLocks.get(planFile) === cleanup) planLocks.delete(planFile);
+    });
   planLocks.set(planFile, cleanup);
   return next;
 }
