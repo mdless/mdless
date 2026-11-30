@@ -18,10 +18,6 @@ on:
 permissions:
   contents: read
 
-env:
-  # The checks build the desktop app but never start it.
-  ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   # Cancel old runs on pull requests, but never stop a release halfway.
@@ -30,6 +26,9 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      # These checks build the desktop app but never start it.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
       - uses: actions/checkout@v7
 
@@ -55,10 +54,49 @@ jobs:
       - run: bun run smoke
         working-directory: apps/cli
 
+  # Starts the desktop app with Electron and uses it like a user. A fake
+  # claude answers for the agent, so it spends no tokens.
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.8"
+
+      - run: bun install --frozen-lockfile
+
+      # Electron needs a screen: xvfb gives it a virtual one.
+      - run: xvfb-run -a bun run e2e
+
+      # One screenshot per test, to look at the app without running it.
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: e2e-screenshots
+          path: .mdless-evidence/e2e
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            apps/desktop/playwright-report
+            apps/desktop/test-results
+          retention-days: 7
+
   release:
-    needs: test
+    needs: [test, e2e]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     permissions:
       contents: write # push the tag and create the GitHub Release
       issues: write # comment on issues that the release closes

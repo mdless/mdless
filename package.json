@@ -9,6 +9,7 @@
   "scripts": {
     "typecheck": "bun run --filter '*' typecheck",
     "test": "bun run --filter '*' test",
+    "e2e": "bun run --filter @mdless/desktop e2e",
     "build": "bun run --filter '*' build",
     "desktop": "bun run --filter @mdless/desktop dev"
   },

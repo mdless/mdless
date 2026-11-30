@@ -1,4 +1,5 @@
 import {
+  claudeCommand,
   extractPlanImages,
   inlineEvidenceImages,
   mergeGeneratedPlan,
@@ -166,7 +167,7 @@ function runClaudeStream(params: {
 }): Promise<{ text: string; allText: string }> {
   const { cwd, args, planFile, kind, startedAt, writingDetail, control } = params;
   return new Promise((resolvePromise, rejectPromise) => {
-    const child = spawn("claude", args, {
+    const child = spawn(claudeCommand(), args, {
       cwd,
       env: buildEnv(),
       stdio: ["ignore", "pipe", "pipe"],
@@ -270,7 +271,7 @@ async function generateShortTitle(userPrompt: string): Promise<string | null> {
 
   try {
     const { stdout } = await execFileAsync(
-      "claude",
+      claudeCommand(),
       [
         "-p",
         userPrompt,

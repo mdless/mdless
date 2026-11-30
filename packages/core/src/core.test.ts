@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { readAsset, saveAsset } from "./assets.ts";
+import { claudeCommand } from "./claude.ts";
 import { findGitRepos } from "./discover.ts";
 import {
   evidenceUrl,
@@ -389,5 +390,16 @@ describe("settings", () => {
     expect(await readSettings()).toEqual({ theme: "system" });
     await writeFile(settingsFile(), JSON.stringify({ theme: "purple" }));
     expect(await readSettings()).toEqual({ theme: "system" });
+  });
+});
+
+describe("claudeCommand", () => {
+  test("runs claude from the PATH by default", () => {
+    expect(claudeCommand({})).toBe("claude");
+    expect(claudeCommand({ MDLESS_CLAUDE: "" })).toBe("claude");
+  });
+
+  test("uses MDLESS_CLAUDE when set", () => {
+    expect(claudeCommand({ MDLESS_CLAUDE: "/tmp/fake-claude" })).toBe("/tmp/fake-claude");
   });
 });
