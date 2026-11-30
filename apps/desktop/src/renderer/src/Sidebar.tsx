@@ -10,6 +10,7 @@ type Props = {
   selected: string | null;
   onSelect: (slug: string | null) => void;
   onAdd: () => void;
+  onConfigureSources: (project: Project) => void;
   onRemove: (slug: string) => Promise<void>;
   theme: Theme;
   onThemeChange: (theme: Theme) => void;
@@ -23,7 +24,7 @@ const THEME_OPTIONS: { value: Theme; label: string; Icon: ComponentType }[] = [
 
 type MenuState = { project: Project; x: number; y: number };
 
-export function Sidebar({ projects, plans, selected, onSelect, onAdd, onRemove, theme, onThemeChange }: Props) {
+export function Sidebar({ projects, plans, selected, onSelect, onAdd, onConfigureSources, onRemove, theme, onThemeChange }: Props) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [confirming, setConfirming] = useState<Project | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -117,7 +118,7 @@ export function Sidebar({ projects, plans, selected, onSelect, onAdd, onRemove, 
               setMenu({
                 project,
                 x: Math.min(e.clientX, window.innerWidth - 188),
-                y: Math.min(e.clientY, window.innerHeight - 96),
+                y: Math.min(e.clientY, window.innerHeight - 132),
               });
             }}
             title={project.path}
@@ -161,6 +162,15 @@ export function Sidebar({ projects, plans, selected, onSelect, onAdd, onRemove, 
             }}
           >
             Open folder
+          </button>
+          <button
+            onClick={() => {
+              const target = menu.project;
+              setMenu(null);
+              onConfigureSources(target);
+            }}
+          >
+            Sources…
           </button>
           <div className="ctx-sep" />
           <button className="danger" onClick={() => handleRemoveClick(menu.project)}>

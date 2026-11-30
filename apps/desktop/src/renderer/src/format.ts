@@ -1,6 +1,6 @@
 // Kept here instead of imported from @mdless/core: the core reads files with
 // node:fs, which does not exist in the window.
-import type { Project } from "../../shared/api";
+import type { Plan, Project, SourceKind } from "../../shared/api";
 
 export const NO_PROJECT_SLUG = "no-project";
 export const NO_PROJECT: Project = {
@@ -51,4 +51,34 @@ export function tildify(path: string): string {
 const COLORS = ["#0070f3", "#7c3aed", "#16a34a", "#f5a623", "#e5484d", "#0d9488", "#db2777", "#52525b"];
 export function projectColor(slug: string, slugs: string[]): string {
   return COLORS[Math.max(0, slugs.indexOf(slug)) % COLORS.length];
+}
+
+export const SOURCE_OPTIONS: ReadonlyArray<{ id: SourceKind; name: string; description: string }> = [
+  { id: "github", name: "GitHub Issues", description: "Open issues from this repository" },
+  { id: "sentry", name: "Sentry", description: "Unresolved production errors" },
+  { id: "linear", name: "Linear", description: "Open issues and triage items" },
+  { id: "jira", name: "Jira", description: "Open tickets for this project" },
+];
+
+export function enabledProjectSources(project: Pick<Project, "github" | "sources">): SourceKind[] {
+  if (Array.isArray(project.sources)) return project.sources;
+  return project.github ? ["github"] : [];
+}
+
+export function formatSourceLabel(plan: Pick<Plan, "source" | "sourceId" | "sourceUrl">): string | null {
+  if (!plan.source) return null;
+  if (plan.source === "github") {
+    const num = plan.sourceId?.match(/#(\d+)$/)?.[1] ?? plan.sourceUrl?.match(/\/issues\/(\d+)/)?.[1];
+    return num ? `GitHub #${num}` : "GitHub";
+  }
+  if (plan.source === "sentry") return "Sentry";
+  if (plan.source === "linear") {
+    const key = plan.sourceId?.replace(/^linear:/, "");
+    return key ? `Linear ${key}` : "Linear";
+  }
+  if (plan.source === "jira") {
+    const key = plan.sourceId?.replace(/^jira:/, "");
+    return key ? `Jira ${key}` : "Jira";
+  }
+  return plan.source;
 }

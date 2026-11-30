@@ -1,28 +1,86 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import type { Plan, PlanImage, PlanningStatus, Project } from "../../shared/api";
-import { NO_PROJECT, NO_PROJECT_SLUG, STATUSES, STATUS_HINTS, STATUS_LABELS, age, projectColor, type Status } from "./format";
+import {
+  NO_PROJECT,
+  NO_PROJECT_SLUG,
+  STATUSES,
+  STATUS_HINTS,
+  STATUS_LABELS,
+  age,
+  enabledProjectSources,
+  formatSourceLabel,
+  projectColor,
+  type Status,
+} from "./format";
 import { DeleteTaskDialog } from "./DeleteTaskDialog";
-import { ProgressRing, SpinnerIcon, StatusIcon } from "./icons";
+import { ProgressRing, SpinnerIcon, StatusIcon, SyncIcon } from "./icons";
 
 type Props = {
   projects: Project[];
   project: Project | null;
   plans: Plan[];
   planning: Record<string, PlanningStatus>;
+  renaming: Set<string>;
+  onRegenerateTitle: (file: string) => void;
+  onOpenSources?: () => void;
   onOpenPlan: (plan: Plan) => void;
   onOpenPr: (url: string) => void;
 };
 
-export function PlansPage({ projects, project, plans, planning, onOpenPlan, onOpenPr }: Props) {
+export function PlansPage({
+  projects,
+  project,
+  plans,
+  planning,
+  renaming,
+  onRegenerateTitle,
+  onOpenSources,
+  onOpenPlan,
+  onOpenPr,
+}: Props) {
   const [collapsed, setCollapsed] = useState<Set<Status>>(new Set(["done"]));
   const [creating, setCreating] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [syncNote, setSyncNote] = useState<{ text: string; isError?: boolean } | null>(null);
   const [menu, setMenu] = useState<{ plan: Plan; x: number; y: number } | null>(null);
   const [deleting, setDeleting] = useState<Plan | null>(null);
+  const syncTimerRef = useRef<number | null>(null);
   const names = new Map<string, string>([
     [NO_PROJECT_SLUG, NO_PROJECT.name],
     ...projects.map((p): [string, string] => [p.slug, p.name]),
   ]);
   const slugs = projects.map((p) => p.slug);
+
+  useEffect(() => {
+    return () => {
+      if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+    };
+  }, []);
+
+  const handleSync = async () => {
+    if (syncing || typeof window.mdless.syncSources !== "function") return;
+    setSyncing(true);
+    setSyncNote(null);
+    try {
+      const res = await window.mdless.syncSources(project?.slug);
+      const parts: string[] = [];
+      if (res.imported.length > 0) parts.push(`+${res.imported.length} new`);
+      if (res.removed.length > 0) parts.push(`${res.removed.length} removed`);
+      if (parts.length > 0) {
+        setSyncNote({ text: parts.join(" · ") });
+      } else if (res.errors.length > 0) {
+        setSyncNote({ text: res.errors[0].message, isError: true });
+      } else {
+        setSyncNote({ text: "Up to date" });
+      }
+    } catch (err) {
+      setSyncNote({ text: err instanceof Error ? err.message : String(err), isError: true });
+    } finally {
+      setSyncing(false);
+      if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = window.setTimeout(() => setSyncNote(null), 4000);
+    }
+  };
 
   useEffect(() => {
     if (!menu) return;
@@ -55,9 +113,35 @@ export function PlansPage({ projects, project, plans, planning, onOpenPlan, onOp
           <span>/</span>
           <b>Tasks</b>
         </div>
-        <button className="btn btn-dark" onClick={() => setCreating(true)}>
-          + New task
-        </button>
+        <div className="plan-actions">
+          {syncNote && (
+            <span className={`sync-note ${syncNote.isError ? "is-error" : ""}`} title={syncNote.text}>
+              {syncNote.text}
+            </span>
+          )}
+          {project?.slug !== NO_PROJECT_SLUG && (
+            <button
+              className="btn"
+              disabled={syncing}
+              onClick={() => void handleSync()}
+              title="Pull open GitHub issues and Sentry errors into Backlog"
+            >
+              <SyncIcon spinning={syncing} />
+              {syncing ? "Syncing…" : "Sync"}
+            </button>
+          )}
+          {onOpenSources && project && (
+            <button className="btn" onClick={onOpenSources} title="Choose which trackers Claude syncs into Backlog">
+              Sources
+              {enabledProjectSources(project).length > 0 && (
+                <span className="source-count">{enabledProjectSources(project).length}</span>
+              )}
+            </button>
+          )}
+          <button className="btn btn-dark" onClick={() => setCreating(true)}>
+            + New task
+          </button>
+        </div>
       </div>
 
       <div className="scroll">
@@ -81,6 +165,7 @@ export function PlansPage({ projects, project, plans, planning, onOpenPlan, onOp
                       key={plan.file}
                       plan={plan}
                       planningState={planning[plan.file] ?? null}
+                      isRenaming={renaming.has(plan.file)}
                       projectName={project ? null : (names.get(plan.project) ?? plan.project)}
                       color={plan.project === NO_PROJECT_SLUG ? "var(--muted)" : projectColor(plan.project, slugs)}
                       onOpen={() => onOpenPlan(plan)}
@@ -103,13 +188,14 @@ export function PlansPage({ projects, project, plans, planning, onOpenPlan, onOp
       {menu && (
         <div className="ctx-menu" style={{ left: menu.x, top: menu.y }} onPointerDown={(e) => e.stopPropagation()}>
           <button
+            disabled={renaming.has(menu.plan.file)}
             onClick={() => {
-              const plan = menu.plan;
+              const file = menu.plan.file;
               setMenu(null);
-              onOpenPlan(plan);
+              onRegenerateTitle(file);
             }}
           >
-            Open task
+            {renaming.has(menu.plan.file) ? "Picking a title…" : "Regenerate title"}
           </button>
           <div className="ctx-sep" />
           <button
@@ -152,6 +238,7 @@ function prLabel(url: string): string {
 function TaskRow({
   plan,
   planningState,
+  isRenaming,
   projectName,
   color,
   onOpen,
@@ -160,6 +247,7 @@ function TaskRow({
 }: {
   plan: Plan;
   planningState: PlanningStatus | null;
+  isRenaming: boolean;
   projectName: string | null;
   color: string;
   onOpen: () => void;
@@ -168,12 +256,18 @@ function TaskRow({
 }) {
   const isRunning = planningState?.status === "running";
   const isBuilding = isRunning && planningState.kind === "build";
+  const isMerging = isRunning && planningState.kind === "merge";
   const isError = planningState?.status === "error";
+  const canPlan = plan.status === "backlog" && !isRunning;
   const canLaunch = plan.status === "plan" && plan.tasksTotal > 0 && !isRunning;
+  const canMerge = plan.status === "review" && Boolean(plan.pr) && !isRunning;
+  const spinnerColor = isMerging ? "#0070f3" : isBuilding ? "#d97706" : "#7c3aed";
+  const showRenamingPill = isRenaming && !(isRunning && planningState?.detail === "Picking a title…");
+  const sourceLabel = formatSourceLabel(plan);
 
   return (
     <div
-      className={`row ${isRunning ? "is-planning" : ""}`}
+      className={`row ${isRunning || isRenaming ? "is-planning" : ""}`}
       role="button"
       tabIndex={0}
       onClick={onOpen}
@@ -189,7 +283,13 @@ function TaskRow({
       }}
       title={plan.file}
     >
-      {isRunning ? <SpinnerIcon color={isBuilding ? "#d97706" : "#7c3aed"} /> : <StatusIcon status={plan.status} />}
+      {isRunning ? (
+        <SpinnerIcon color={spinnerColor} />
+      ) : isRenaming ? (
+        <SpinnerIcon color="#7c3aed" />
+      ) : (
+        <StatusIcon status={plan.status} />
+      )}
       <div className="title-wrap">
         {projectName && (
           <span className="proj-tag">
@@ -197,15 +297,23 @@ function TaskRow({
             {projectName}
           </span>
         )}
-        <span className="title">{plan.title}</span>
+        <span className={`title ${isRenaming ? "is-renaming" : ""}`}>{plan.title}</span>
+        {showRenamingPill && (
+          <span className="pill pill-planning pill-renaming">
+            <SpinnerIcon color="#7c3aed" />
+            Picking a title…
+          </span>
+        )}
       </div>
       <div className="meta">
         {isRunning && (
-          <span className={`pill ${isBuilding ? "pill-building" : "pill-planning"}`}>{planningState.detail}</span>
+          <span className={`pill ${isMerging ? "pill-merging" : isBuilding ? "pill-building" : "pill-planning"}`}>
+            {planningState.detail}
+          </span>
         )}
         {isError && (
           <span className="pill pill-error" title={planningState.detail}>
-            {planningState.kind === "build" ? "Build failed" : "Plan failed"}
+            {planningState.kind === "merge" ? "Merge failed" : planningState.kind === "build" ? "Build failed" : "Plan failed"}
           </span>
         )}
         {plan.pr && (
@@ -221,12 +329,40 @@ function TaskRow({
             {prLabel(plan.pr)}
           </button>
         )}
+        {sourceLabel && plan.source !== "manual" && (
+          plan.sourceUrl ? (
+            <button
+              className={`pill pill-source ${plan.source === "sentry" ? "pill-sentry" : ""}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                void window.mdless.openExternal(plan.sourceUrl!);
+              }}
+              title={`Open original ${sourceLabel} item in browser`}
+            >
+              {sourceLabel}
+            </button>
+          ) : (
+            <span className="pill">{sourceLabel}</span>
+          )
+        )}
         {!isRunning && plan.phases.length > 1 && <span className="pill">{plan.phases.length} phases</span>}
         {!isRunning && plan.tasksTotal > 0 && (
           <span className="pill">
             <ProgressRing done={plan.tasksDone} total={plan.tasksTotal} />
             {plan.tasksDone}/{plan.tasksTotal}
           </span>
+        )}
+        {canPlan && (
+          <button
+            className="btn-launch btn-plan"
+            onClick={(e) => {
+              e.stopPropagation();
+              void window.mdless.replan(plan.file);
+            }}
+            title="Let the agent inspect the project and write an implementation plan"
+          >
+            Plan
+          </button>
         )}
         {canLaunch && (
           <button
@@ -240,7 +376,21 @@ function TaskRow({
             Launch
           </button>
         )}
-        {!isRunning && !canLaunch && plan.source && <span className="pill">{plan.source}</span>}
+        {canMerge && (
+          <button
+            className="btn-launch btn-merge"
+            onClick={(e) => {
+              e.stopPropagation();
+              void window.mdless.mergeTask(plan.file);
+            }}
+            title="Ask the agent to check, resolve conflicts if needed, and merge this PR"
+          >
+            Merge
+          </button>
+        )}
+        {!isRunning && !canPlan && !canLaunch && !canMerge && plan.source === "manual" && (
+          <span className="pill">{plan.source}</span>
+        )}
         <span className="age">{age(plan.updatedAt)}</span>
       </div>
     </div>

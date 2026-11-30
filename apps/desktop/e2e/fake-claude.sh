@@ -6,9 +6,16 @@ echo "$*" | tr '\n' ' ' >> "$FAKE_CLAUDE_LOG"
 echo >> "$FAKE_CLAUDE_LOG"
 
 case "$*" in
-  # The quick title call of the planner.
+  # The quick title call of the planner and Regenerate title.
   *"--output-format text"*)
     echo "Add dark mode"
+    exit 0
+    ;;
+  # External source sync (returns structured JSON).
+  *"--json-schema"*)
+    cat <<'JSON'
+{"type":"result","structured_output":{"items":[{"source":"github","sourceId":"github:acme/shop#42","sourceUrl":"https://github.com/acme/shop/issues/42","title":"Fix checkout button on mobile","body":"Imported from GitHub issue #42."}],"staleSourceIds":[],"errors":[]}}
+JSON
     exit 0
     ;;
 esac

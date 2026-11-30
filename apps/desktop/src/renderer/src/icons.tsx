@@ -129,3 +129,20 @@ export function MoonIcon() {
     </svg>
   );
 }
+
+export function SyncIcon({ spinning = false }: { spinning?: boolean }) {
+  return (
+    <svg
+      className={spinning ? "icon-sm spinner" : "icon-sm"}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M13.5 8a5.5 5.5 0 0 1-9.4 3.9M2.5 8a5.5 5.5 0 0 1 9.4-3.9" />
+      <path d="M12.2 1.8v2.6H9.6M3.8 14.2v-2.6h2.6" />
+    </svg>
+  );
+}

@@ -89,3 +89,38 @@ test("deletes a task from the list", async ({ sandbox, launch }) => {
   expect(existsSync(file)).toBe(false);
   expect(await sandbox.claudeCalls()).toHaveLength(0);
 });
+
+test("syncs sources via Sources dialog, regenerates title, and shows Merge on Review tasks", async ({ sandbox, launch }) => {
+  await sandbox.project("shop");
+  await sandbox.plan(
+    "shop",
+    "ready-pr",
+    "---\nstatus: review\nsource: manual\npr: https://github.com/acme/shop/pull/7\n---\n\n# Ship the checkout fix\n\n## Phase 1\n- [x] Done\n",
+  );
+  const window = await launch();
+
+  // Review task shows Merge in list and inside the task page.
+  const reviewRow = window.locator(".row", { hasText: "Ship the checkout fix" });
+  await expect(reviewRow.getByRole("button", { name: "Merge" })).toBeVisible();
+  await reviewRow.click();
+  await expect(window.locator(".top").getByRole("button", { name: "Merge" })).toBeVisible();
+  await expect(window.locator(".plan-cta").getByRole("button", { name: "Merge" })).toBeVisible();
+  await window.getByRole("button", { name: "← Tasks" }).click();
+
+  // Right-click menu has Regenerate title + Delete task (no Open task) and updates the title.
+  await reviewRow.click({ button: "right" });
+  await expect(window.locator(".ctx-menu").getByRole("button", { name: "Open task" })).toHaveCount(0);
+  await window.locator(".ctx-menu").getByRole("button", { name: "Regenerate title" }).click();
+  await expect(window.locator(".row", { hasText: "Add dark mode" })).toBeVisible();
+
+  // Configure Sources on the project and sync a GitHub issue into Backlog with a Plan button.
+  await window.locator(".side").getByRole("button", { name: "shop" }).click();
+  await window.locator(".top").getByRole("button", { name: /Sources/ }).click();
+  await window.locator(".sources-dialog").getByText("GitHub Issues").click();
+  await window.locator(".sources-dialog").getByRole("button", { name: "Save & sync" }).click();
+
+  const syncedRow = window.locator(".row", { hasText: "Fix checkout button on mobile" });
+  await expect(syncedRow).toBeVisible();
+  await expect(syncedRow.getByRole("button", { name: "GitHub #42" })).toBeVisible();
+  await expect(syncedRow.getByRole("button", { name: "Plan" })).toBeVisible();
+});

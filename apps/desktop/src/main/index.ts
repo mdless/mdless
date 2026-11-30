@@ -4,6 +4,7 @@ import {
   isTheme,
   createPlan,
   deletePlan,
+  dismissProjectSource,
   findGitRepos,
   listPlans,
   listProjects,
@@ -15,13 +16,18 @@ import {
   readSettings,
   removeProject,
   saveAsset,
+  syncAllProjectSources,
+  updateProjectSources,
   writeSettings,
   type AssetInput,
+  type SourceKind,
+  type SyncSourcesResult,
   type Theme,
 } from "@mdless/core";
 import { BrowserWindow, app, ipcMain, nativeTheme, shell } from "electron";
 import { watch, type FSWatcher } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import icon from "../../resources/icon.png?asset";
 import {
@@ -30,7 +36,9 @@ import {
   onPlanningChange,
   readAgentLog,
   readPrDetails,
+  regeneratePlanTitle,
   runBuilder,
+  runMerger,
   runPlanner,
   stopRun,
 } from "./planner";
@@ -50,6 +58,24 @@ function windowBackground(): string {
   return nativeTheme.shouldUseDarkColors ? "#18181b" : "#ffffff";
 }
 let watcher: FSWatcher | null = null;
+let activeSync: Promise<SyncSourcesResult> | null = null;
+
+function cliEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  const extra = [join(homedir(), ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
+  const current = (env.PATH ?? "").split(":").filter(Boolean);
+  env.PATH = [...new Set([...extra, ...current])].join(":");
+  return env;
+}
+
+function runSourcesSync(projectSlug?: string): Promise<SyncSourcesResult> {
+  if (activeSync) return activeSync;
+  const target = projectSlug && projectSlug !== NO_PROJECT_SLUG ? projectSlug : undefined;
+  activeSync = syncAllProjectSources({ projectSlug: target, env: cliEnv() }).finally(() => {
+    activeSync = null;
+  });
+  return activeSync;
+}
 
 function createWindow() {
   window = new BrowserWindow({
@@ -99,6 +125,10 @@ ipcMain.handle("mdless:addProjects", async (_event, paths: string[]) => {
   return added;
 });
 ipcMain.handle("mdless:removeProject", (_event, slug: string) => removeProject(slug));
+ipcMain.handle("mdless:updateProjectSources", (_event, slug: string, sources: SourceKind[]) =>
+  updateProjectSources(slug, sources),
+);
+ipcMain.handle("mdless:syncSources", (_event, projectSlug?: string) => runSourcesSync(projectSlug));
 async function resolveProjectPath(slug: string): Promise<{ path: string; isNoProject: boolean }> {
   if (slug === NO_PROJECT_SLUG) return { path: noProject().path, isNoProject: true };
   const projects = await listProjects();
@@ -122,6 +152,10 @@ ipcMain.handle("mdless:replan", async (_event, file: string) => {
   const target = await resolveProjectPath(projectSlug);
   void runPlanner({ planFile: safe, projectPath: target.path, prompt: body.trim(), isNoProject: target.isNoProject });
 });
+ipcMain.handle("mdless:regenerateTitle", async (_event, file: string) => {
+  const safe = assertInsideHome(file);
+  return regeneratePlanTitle(safe);
+});
 ipcMain.handle("mdless:launchBuild", async (_event, file: string) => {
   const safe = assertInsideHome(file);
   const projectSlug = basename(dirname(dirname(safe)));
@@ -135,13 +169,38 @@ ipcMain.handle("mdless:launchBuild", async (_event, file: string) => {
     isNoProject: target.isNoProject,
   });
 });
-// Deletes a task: stops its agent, then removes its log and its plan file.
+// Deletes a task: stops its agent, records any external sourceId as dismissed
+// so sync won't re-import it, then removes its log and its plan file.
 // The repository, the branch and the worktree stay as they are.
 ipcMain.handle("mdless:deletePlan", async (_event, file: string) => {
   const safe = assertInsideHome(file);
+  try {
+    const raw = await readFile(safe, "utf8");
+    const { data } = parseFrontMatter(raw);
+    if (data.sourceId) {
+      const projectSlug = basename(dirname(dirname(safe)));
+      await dismissProjectSource(projectSlug, data.sourceId);
+    }
+  } catch {
+    // Plan may already be missing.
+  }
   stopRun(safe);
   await deleteAgentLog(safe);
   await deletePlan(safe);
+});
+ipcMain.handle("mdless:mergeTask", async (_event, file: string) => {
+  const safe = assertInsideHome(file);
+  const raw = await readFile(safe, "utf8");
+  const { data } = parseFrontMatter(raw);
+  if (!data.pr) throw new Error("This task has no pull request to merge.");
+  const projectSlug = basename(dirname(dirname(safe)));
+  const target = await resolveProjectPath(projectSlug);
+  void runMerger({
+    planFile: safe,
+    projectPath: target.path,
+    prUrl: data.pr,
+    worktreePath: data.worktree || null,
+  });
 });
 ipcMain.handle("mdless:readAgentLog", (_event, file: string) => readAgentLog(assertInsideHome(file)));
 ipcMain.handle("mdless:readPr", (_event, url: string) => readPrDetails(url));

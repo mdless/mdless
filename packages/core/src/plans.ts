@@ -19,6 +19,8 @@ export type Plan = {
   title: string;
   status: Status;
   source: string | null;
+  sourceId: string | null;
+  sourceUrl: string | null;
   branch: string | null;
   worktree: string | null;
   pr: string | null;
@@ -70,6 +72,8 @@ export function parsePlan(text: string, fileName = "untitled.md") {
     title: title ?? basename(fileName, ".md").replace(/[-_]+/g, " "),
     status,
     source: data.source || null,
+    sourceId: data.sourceId || null,
+    sourceUrl: data.sourceUrl || null,
     branch: data.branch || null,
     worktree: data.worktree || null,
     pr: data.pr || null,
@@ -111,6 +115,10 @@ export type CreatePlanOptions = {
   home?: string;
   status?: Status;
   prompt?: string;
+  source?: string;
+  sourceId?: string;
+  sourceUrl?: string;
+  body?: string;
 };
 
 function shortHeadline(text: string): string {
@@ -129,6 +137,7 @@ export async function createPlan(project: string, titleOrPrompt: string, homeOrO
   const home = options.home ?? mdlessHome();
   const images = options.images ?? [];
   const status: Status = options.status ?? "backlog";
+  const source = options.source ?? "manual";
   const dir = join(projectsDir(home), project, "plans");
   await mkdir(dir, { recursive: true });
   const existing = new Set(await readdir(dir).catch(() => [] as string[]));
@@ -150,14 +159,20 @@ export async function createPlan(project: string, titleOrPrompt: string, homeOrO
     imageBlock = `\n${lines.join("\n")}\n`;
   }
 
-  const promptText = options.prompt?.trim();
-  const requestBlock = promptText ? `\n> ${promptText.replace(/\r?\n/g, "\n> ")}\n` : "";
+  const fmLines = [`status: ${status}`, `source: ${source}`, `created: ${today}`];
+  if (options.sourceId) fmLines.push(`sourceId: ${options.sourceId}`);
+  if (options.sourceUrl) fmLines.push(`sourceUrl: ${options.sourceUrl}`);
 
-  await writeFile(
-    file,
-    `---\nstatus: ${status}\nsource: manual\ncreated: ${today}\n---\n\n# ${headline}\n${requestBlock}${imageBlock}\n## Phase 1\n\n- [ ] \n`,
-    { flag: "wx" },
-  );
+  const contentBody =
+    options.body !== undefined
+      ? `\n# ${headline}\n${imageBlock}${options.body.trim() ? `\n${options.body.trim()}\n` : ""}`
+      : (() => {
+          const promptText = options.prompt?.trim();
+          const requestBlock = promptText ? `\n> ${promptText.replace(/\r?\n/g, "\n> ")}\n` : "";
+          return `\n# ${headline}\n${requestBlock}${imageBlock}\n## Phase 1\n\n- [ ] \n`;
+        })();
+
+  await writeFile(file, `---\n${fmLines.join("\n")}\n---\n${contentBody}`, { flag: "wx" });
   return file;
 }
 
@@ -214,6 +229,8 @@ export function mergeGeneratedPlan(existingRaw: string, generatedMarkdown: strin
     `source: ${data.source || "manual"}`,
     `created: ${data.created || new Date().toISOString().slice(0, 10)}`,
   ];
+  if (data.sourceId) fmLines.push(`sourceId: ${data.sourceId}`);
+  if (data.sourceUrl) fmLines.push(`sourceUrl: ${data.sourceUrl}`);
   if (data.branch) fmLines.push(`branch: ${data.branch}`);
   if (data.worktree) fmLines.push(`worktree: ${data.worktree}`);
   if (data.pr) fmLines.push(`pr: ${data.pr}`);
@@ -270,6 +287,9 @@ export function sanitizePlanTitle(raw: string, maxLength = 80): string | null {
   }
 
   line = line
+    .replace(/\*\*(.+?)\*\*/g, "$1")
+    .replace(/__(.+?)__/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
     .replace(/^["'`“”‘’]+|["'`“”‘’]+$/g, "")
     .replace(/\s+/g, " ")
     .replace(/[.!?:;]+$/, "")
