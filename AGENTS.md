@@ -7,6 +7,7 @@ Mind less, ship more. Agent loops and plans from Markdown files.
 - **Opinionated, minimal configuration:** pick strong defaults instead of exposing knobs or settings.
 - **Built for builders, not engineers:** hide git plumbing, file paths, and agent wiring behind clear actions (`New task`, `Launch`).
 - **Maximize autonomous agent runtime:** once a builder approves a plan and clicks `Launch`, the agent runs end-to-end autonomously in an isolated git worktree (`~/.mdless/worktrees/<project>/<task>`), checks off plan steps, verifies tests/builds, and opens a PR by default.
+- **Learn from open-source references:** when unsure how to solve a desktop, Electron, or agent-orchestration problem, check well-crafted open-source projects like T3 Code for proven patterns and UX conventions.
 
 ## Layout
 
