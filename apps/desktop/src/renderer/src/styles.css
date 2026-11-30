@@ -28,7 +28,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: def
 code { font-family: var(--mono); font-size: 0.92em; background: var(--hover); padding: 1px 4px; border-radius: 4px; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.app { display: grid; grid-template-columns: 220px 1fr; height: 100%; }
+.app { display: grid; grid-template-columns: 220px 1fr; grid-template-rows: minmax(0, 1fr); height: 100%; }
 
 /* SIDEBAR */
 .side { padding: 14px 10px; border-right: 1px solid var(--border); background: var(--canvas); overflow-y: auto; }
@@ -50,12 +50,12 @@ code { font-family: var(--mono); font-size: 0.92em; background: var(--hover); pa
 [data-platform="darwin"] .ws { justify-content: flex-end; padding-left: 72px; }
 
 /* MAIN */
-.main { display: flex; flex-direction: column; min-width: 0; height: 100%; background: var(--panel); }
-.top { display: flex; align-items: center; justify-content: space-between; padding: 12px 18px; border-bottom: 1px solid var(--border); -webkit-app-region: drag; }
+.main { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; overflow: hidden; background: var(--panel); }
+.top { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; padding: 12px 18px; border-bottom: 1px solid var(--border); -webkit-app-region: drag; }
 .top button { -webkit-app-region: no-drag; }
 .crumb { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted); }
 .crumb b { color: var(--fg); font-weight: 500; }
-.scroll { flex: 1; overflow-y: auto; }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .btn { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500; padding: 5px 11px; border-radius: 6px; border: 1px solid var(--border-strong); background: var(--panel); color: var(--fg); }
 .btn:hover { background: var(--hover); }
 .btn-dark { background: var(--fg); color: #fff; border-color: var(--fg); }
@@ -369,6 +369,7 @@ code { font-family: var(--mono); font-size: 0.92em; background: var(--hover); pa
 .btn-launch:hover { background: #27272a; }
 .plan-banner {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 10px;
   padding: 9px 18px;
@@ -383,6 +384,7 @@ code { font-family: var(--mono); font-size: 0.92em; background: var(--hover); pa
   color: #92400e;
 }
 .plan-banner-err {
+  flex-shrink: 0;
   justify-content: space-between;
   background: #fef2f2;
   border-bottom-color: #fecaca;
