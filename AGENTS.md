@@ -58,6 +58,7 @@ Every PR that changes the desktop app shows the e2e screenshots of the flows it 
 
 - Run `bun run e2e`, then `mdless evidence publish .mdless-evidence/e2e/<file>.png ...` (or `node apps/cli/bin.mjs evidence publish ...`).
 - Paste the printed `![alt](url)` lines in a `## Evidence` section of the PR body, with one short caption each.
+- Show the same screenshots in your chat reply too, as Markdown images with the absolute path of each PNG (eg `![Create a task](/abs/path/.mdless-evidence/e2e/<file>.png)`), so the user sees them without opening the PR.
 - No test covers the change yet? Add one first, so the screenshot comes from it.
 - Also add a `## Checks` section with the results of typecheck, test, build and e2e.
 
