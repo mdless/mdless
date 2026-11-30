@@ -71,8 +71,9 @@
     --red-bd: rgba(239,68,68,.35);
     --red-bg: rgba(239,68,68,.10);
   }
-  /* The logo is dark ink on white: invert it and drop the black background. */
-  .ws-logo { filter: invert(1); mix-blend-mode: screen; }
+  /* The logo is black ink on a transparent background: turn the ink white.
+     Not .ob-logo: the onboarding card stays light in both themes. */
+  .ws-logo { filter: invert(1); }
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body, #root { height: 100%; }
@@ -95,7 +96,7 @@ code { font-family: var(--mono); font-size: 0.92em; background: var(--hover); pa
 /* SIDEBAR */
 .side { padding: 14px 10px; border-right: 1px solid var(--border); background: var(--canvas); overflow-y: auto; }
 .ws { display: flex; align-items: center; gap: 8px; padding: 4px 8px 14px; font-weight: 600; font-size: 13.5px; letter-spacing: -0.01em; -webkit-app-region: drag; }
-.ws-logo { height: 18px; width: auto; mix-blend-mode: multiply; }
+.ws-logo { height: 18px; width: auto; }
 .nav { display: flex; flex-direction: column; gap: 1px; margin-bottom: 18px; }
 .nav button { display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 6px; color: var(--fg-2); font-size: 13px; width: 100%; }
 .nav button:hover { background: var(--hover); }
@@ -194,7 +195,7 @@ code { font-family: var(--mono); font-size: 0.92em; background: var(--hover); pa
   -webkit-app-region: no-drag;
 }
 .ob-head { padding: 28px 28px 18px; flex-shrink: 0; }
-.ob-logo { display: block; height: 26px; width: auto; margin-bottom: 18px; mix-blend-mode: multiply; }
+.ob-logo { display: block; height: 26px; width: auto; margin-bottom: 18px; }
 .ob-head h1 { font-size: 20px; font-weight: 600; letter-spacing: -0.03em; margin-bottom: 6px; }
 .ob-head p { color: var(--muted); line-height: 1.55; }
 .ob-search { padding: 0 28px 12px; flex-shrink: 0; }
