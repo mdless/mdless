@@ -2,6 +2,7 @@ import {
   NO_PROJECT_SLUG,
   addProject,
   createPlan,
+  deletePlan,
   findGitRepos,
   listPlans,
   listProjects,
@@ -19,7 +20,16 @@ import { watch, type FSWatcher } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import icon from "../../resources/icon.png?asset";
-import { getPlanningSnapshot, onPlanningChange, readAgentLog, readPrDetails, runBuilder, runPlanner } from "./planner";
+import {
+  deleteAgentLog,
+  getPlanningSnapshot,
+  onPlanningChange,
+  readAgentLog,
+  readPrDetails,
+  runBuilder,
+  runPlanner,
+  stopRun,
+} from "./planner";
 
 function assertInsideHome(file: string): string {
   const home = resolve(mdlessHome());
@@ -106,6 +116,14 @@ ipcMain.handle("mdless:launchBuild", async (_event, file: string) => {
     planSlug,
     isNoProject: target.isNoProject,
   });
+});
+// Deletes a task: stops its agent, then removes its log and its plan file.
+// The repository, the branch and the worktree stay as they are.
+ipcMain.handle("mdless:deletePlan", async (_event, file: string) => {
+  const safe = assertInsideHome(file);
+  stopRun(safe);
+  await deleteAgentLog(safe);
+  await deletePlan(safe);
 });
 ipcMain.handle("mdless:readAgentLog", (_event, file: string) => readAgentLog(assertInsideHome(file)));
 ipcMain.handle("mdless:readPr", (_event, url: string) => readPrDetails(url));

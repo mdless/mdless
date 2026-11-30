@@ -94,6 +94,7 @@ export function App() {
           planningState={planning[openPlan.file] ?? null}
           onOpenPr={(url) => setOpenPrUrl(url)}
           onBack={() => setOpenPlanFile(null)}
+          onDeleted={() => setOpenPlanFile(null)}
         />
       ) : (
         <PlansPage

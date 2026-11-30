@@ -40,6 +40,7 @@ export type MdlessApi = {
   listPlanning: () => Promise<Record<string, PlanningStatus>>;
   readPlan: (file: string) => Promise<string>;
   writePlan: (file: string, content: string) => Promise<void>;
+  deletePlan: (file: string) => Promise<void>;
   saveAsset: (input: AssetInput) => Promise<StoredAsset>;
   readAsset: (ref: string, contextFile?: string) => Promise<{ mimeType: string; data: Uint8Array } | null>;
   openFile: (file: string) => Promise<void>;
