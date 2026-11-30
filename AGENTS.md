@@ -6,7 +6,7 @@ Mind less, ship more. Agent loops and plans from Markdown files.
 
 - **Opinionated, minimal configuration:** pick strong defaults instead of exposing knobs or settings.
 - **Built for builders, not engineers:** hide git plumbing, file paths, and agent wiring behind clear actions (`New task`, `Launch`).
-- **Maximize autonomous agent runtime:** once a builder approves a plan and clicks `Launch`, the agent runs end-to-end autonomously in an isolated git worktree (`~/.mdless/worktrees/<project>/<task>`), checks off plan steps, verifies tests/builds, and opens a PR by default.
+- **Maximize autonomous agent runtime:** once a builder approves a plan and clicks `Launch`, the agent runs end-to-end autonomously in an isolated git worktree (`~/.mdless/worktrees/<project>/<task>`), checks off plan steps, verifies tests/builds, and opens a PR by default, with visual evidence (screenshots or a diagram) and the output of the checks.
 - **Learn from open-source references:** when unsure how to solve a desktop, Electron, or agent-orchestration problem, check well-crafted open-source projects like T3 Code for proven patterns and UX conventions.
 
 ## Layout
@@ -117,3 +117,5 @@ npm lets you remove a version only in rare cases, and a version number can never
 - `mdless agent <name>` - Run the agent in `.mdless/agents/<name>.md` once
 - `mdless agent <name> --loop` - Run the agent on repeat forever (`--loop <n>` runs it `<n>` times)
 - `mdless agent <name> --every <interval>` - Run the agent on repeat, waiting `<interval>` (eg `10m`) between runs
+- `mdless evidence render <html> <png>` - Render an HTML file to a PNG with headless Chrome
+- `mdless evidence publish <png...>` - Push images to the `mdless-evidence` branch and print `![alt](url)` lines for the PR body

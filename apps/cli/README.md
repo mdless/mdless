@@ -126,6 +126,19 @@ mdless agent <name> --every 1h --loop 3   # three runs, one hour apart
 
 The startup sound plays once when the command starts, not before each run.
 
+## 🖼️ Evidence for pull requests
+
+Agents that open a PR show proof that the work is done: screenshots for UI changes, a diagram for the rest, and the output of the checks.
+
+```bash
+mdless evidence render .mdless-evidence/flow.html .mdless-evidence/flow.png   # HTML → PNG, headless Chrome
+mdless evidence publish .mdless-evidence/*.png                               # prints ![flow](https://github.com/...)
+```
+
+- `render` needs Chrome or Chromium. Set `MDLESS_CHROME` to use another Chromium-based browser. `--width` and `--height` set the size (default 1200×800).
+- `publish` commits the images to `<branch>/` on an orphan `mdless-evidence` branch and pushes it. The PR diff stays clean. `--branch` overrides the current branch.
+- `.mdless-evidence/` is kept out of git: `mdless init` adds it to `.gitignore`, and `render` adds it to `.git/info/exclude`.
+
 ## 📋 Command reference
 
 | Command                        | What it does                                            |
@@ -136,6 +149,8 @@ The startup sound plays once when the command starts, not before each run.
 | `mdless agent <name> --loop`   | Run the agent on repeat, forever                        |
 | `mdless agent <name> --loop <n>` | Run the agent `<n>` times, then exit                  |
 | `mdless agent <name> --every <interval>` | Run the agent on repeat, waiting `<interval>` between runs (eg `10m`) |
+| `mdless evidence render <html> <png>` | Render an HTML file to a PNG with headless Chrome |
+| `mdless evidence publish <png...>` | Push images to the `mdless-evidence` branch and print Markdown links |
 
 ## 📄 License
 

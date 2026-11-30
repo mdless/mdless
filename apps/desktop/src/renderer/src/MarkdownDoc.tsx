@@ -93,7 +93,7 @@ function AssetImage({ contextFile, src, alt }: { contextFile?: string; src: stri
   const [missing, setMissing] = useState(false);
 
   useEffect(() => {
-    if (/^https?:\/\//i.test(src)) {
+    if (/^(https?:\/\/|data:image\/)/i.test(src)) {
       setUrl(src);
       return;
     }

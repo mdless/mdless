@@ -30,6 +30,16 @@ The title, the phases and the tasks come from the Markdown. `status` puts the pl
 
 To delete a task, use `Delete` in the task view, or right-click it in the list. mdless stops its agent and removes the plan and its activity log from `~/.mdless`. Your repository, branch and worktree stay as they are.
 
+## Pull requests with evidence
+
+Every PR that an mdless agent opens shows that the work is done well:
+
+- UI change: screenshots before and after.
+- No UI change: a diagram, written as HTML and rendered to PNG with `mdless evidence render`.
+- Always: the results of typecheck, tests and build.
+
+`mdless evidence publish` pushes the images to an orphan `mdless-evidence` branch, so they never show up in the PR diff. The desktop app shows them in the PR view, even for private repositories.
+
 ## Development
 
 ```bash

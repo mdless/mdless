@@ -1,9 +1,18 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { readAsset, saveAsset } from "./assets.ts";
 import { findGitRepos } from "./discover.ts";
+import {
+  evidenceUrl,
+  findChrome,
+  inlineEvidenceImages,
+  parseEvidenceUrl,
+  publishEvidence,
+  renderHtmlToPng,
+} from "./evidence.ts";
 import { githubSlug } from "./git.ts";
 import {
   createPlan,
@@ -279,5 +288,76 @@ describe("plans", () => {
 
   test("returns nothing when the mdless home does not exist", async () => {
     expect(await listPlans(join(dir, "missing"))).toEqual([]);
+  });
+});
+
+describe("evidence", () => {
+  test("findChrome picks the first existing path, MDLESS_CHROME first", () => {
+    const exists = (path: string) => path === "/b" || path === "/custom";
+    expect(findChrome(["/a", "/b"], exists, {})).toBe("/b");
+    expect(findChrome(["/a", "/b"], exists, { MDLESS_CHROME: "/custom" })).toBe("/custom");
+    expect(findChrome(["/a"], () => false, {})).toBeNull();
+  });
+
+  test("renderHtmlToPng gives a clear error without Chrome", async () => {
+    const html = join(dir, "x.html");
+    await writeFile(html, "<p>hi</p>");
+    const saved = process.env.MDLESS_CHROME;
+    delete process.env.MDLESS_CHROME;
+    try {
+      await expect(renderHtmlToPng(html, join(dir, "x.png"), { searchPaths: [] })).rejects.toThrow(/Chrome or Chromium not found/);
+    } finally {
+      if (saved !== undefined) process.env.MDLESS_CHROME = saved;
+    }
+  });
+
+  test("builds and parses evidence URLs from SSH and HTTPS remotes", () => {
+    for (const remote of ["git@github.com:acme/app.git", "https://github.com/acme/app"]) {
+      const url = evidenceUrl(githubSlug(remote)!, "mdless/my task", "after.png");
+      expect(url).toBe("https://github.com/acme/app/raw/mdless-evidence/mdless/my%20task/after.png");
+      expect(parseEvidenceUrl(url)).toEqual({ slug: "acme/app", path: "mdless/my task/after.png" });
+    }
+    expect(parseEvidenceUrl("https://github.com/acme/app/raw/main/x.png")).toBeNull();
+    expect(parseEvidenceUrl("https://github.com/acme/app/raw/mdless-evidence/../x.png")).toBeNull();
+  });
+
+  test("inlineEvidenceImages swaps only evidence URLs", async () => {
+    const md = "![a](https://github.com/acme/app/raw/mdless-evidence/b/a.png)\n![c](https://example.com/c.png)";
+    const out = await inlineEvidenceImages(md, async (slug, path) => `data:${slug}:${path}`);
+    expect(out).toBe("![a](data:acme/app:b/a.png)\n![c](https://example.com/c.png)");
+  });
+
+  test("publishEvidence commits to the orphan branch and pushes it", async () => {
+    process.env.MDLESS_HOME = home;
+    const run = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+    const bare = join(dir, "remote.git");
+    const repo = join(dir, "repo");
+    await mkdir(repo, { recursive: true });
+    run(dir, "init", "--bare", "-q", bare);
+    run(repo, "init", "-q", "-b", "main");
+    run(repo, "config", "user.name", "Test");
+    run(repo, "config", "user.email", "test@example.com");
+    run(repo, "remote", "add", "origin", "git@github.com:acme/app.git");
+    run(repo, "config", `url.${bare}.insteadOf`, "git@github.com:acme/app.git");
+    await writeFile(join(repo, "README.md"), "hi\n");
+    run(repo, "add", "-A");
+    run(repo, "commit", "-q", "-m", "init");
+
+    const png = join(dir, "after.png");
+    await writeFile(png, "fake png");
+    const urls = await publishEvidence(repo, "mdless/task-a", [png]);
+    expect(urls).toEqual(["https://github.com/acme/app/raw/mdless-evidence/mdless/task-a/after.png"]);
+
+    const other = join(dir, "flow.png");
+    await writeFile(other, "fake png 2");
+    await publishEvidence(repo, "mdless/task-b", [other]);
+
+    const files = run(bare, "ls-tree", "-r", "--name-only", "mdless-evidence").split("\n");
+    expect(files).toEqual(["mdless/task-a/after.png", "mdless/task-b/flow.png"]);
+    // Orphan: no history shared with main, and the worktree is untouched.
+    expect(run(bare, "rev-list", "--count", "mdless-evidence")).toBe("2");
+    expect(run(repo, "status", "--porcelain")).toBe("");
+    expect(run(repo, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
+    delete process.env.MDLESS_HOME;
   });
 });
