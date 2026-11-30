@@ -147,6 +147,7 @@ code { font-family: var(--mono); font-size: 0.92em; background: var(--hover); pa
 .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.18); display: flex; justify-content: center; align-items: flex-start; padding-top: 14vh; }
 .dialog { width: 560px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 16px 48px rgba(0,0,0,.14); padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
 .dialog-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.dialog-project { display: inline-flex; align-items: center; gap: 6px; color: var(--fg); font-weight: 500; }
 .dialog-head select { font: inherit; font-size: 12px; color: var(--fg); border: 1px solid var(--border-strong); border-radius: 6px; padding: 2px 6px; background: var(--panel); }
 .dialog-title { font-size: 16px; font-weight: 500; border: 0; padding: 4px 0; box-shadow: none; }
 .dialog-foot { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--border); padding-top: 12px; }

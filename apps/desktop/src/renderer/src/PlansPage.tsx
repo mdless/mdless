@@ -65,7 +65,14 @@ export function PlansPage({ projects, project, plans }: Props) {
         )}
       </div>
 
-      {creating && <NewPlanDialog projects={projects} initial={project?.slug ?? projects[0].slug} onClose={() => setCreating(false)} />}
+      {creating && (
+        <NewPlanDialog
+          projects={projects}
+          fixedProject={project ?? (projects.length === 1 ? projects[0] : null)}
+          slugs={slugs}
+          onClose={() => setCreating(false)}
+        />
+      )}
     </main>
   );
 }
@@ -116,14 +123,24 @@ function EmptyState({ onCreate }: { onCreate: () => void }) {
   );
 }
 
-function NewPlanDialog({ projects, initial, onClose }: { projects: Project[]; initial: string; onClose: () => void }) {
-  const [project, setProject] = useState(initial);
+function NewPlanDialog({
+  projects,
+  fixedProject,
+  slugs,
+  onClose,
+}: {
+  projects: Project[];
+  fixedProject: Project | null;
+  slugs: string[];
+  onClose: () => void;
+}) {
+  const [project, setProject] = useState(fixedProject?.slug ?? projects[0].slug);
   const [title, setTitle] = useState("");
 
   const create = async (event: FormEvent) => {
     event.preventDefault();
     if (!title.trim()) return;
-    const file = await window.mdless.createPlan(project, title.trim());
+    const file = await window.mdless.createPlan(fixedProject?.slug ?? project, title.trim());
     onClose();
     await window.mdless.openFile(file);
   };
@@ -132,13 +149,20 @@ function NewPlanDialog({ projects, initial, onClose }: { projects: Project[]; in
     <div className="overlay" onMouseDown={onClose}>
       <form className="dialog" onMouseDown={(event) => event.stopPropagation()} onSubmit={create}>
         <div className="dialog-head">
-          <select value={project} onChange={(event) => setProject(event.target.value)}>
-            {projects.map((p) => (
-              <option key={p.slug} value={p.slug}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+          {fixedProject ? (
+            <span className="dialog-project">
+              <span className="proj-dot" style={{ background: projectColor(fixedProject.slug, slugs) }} />
+              {fixedProject.name}
+            </span>
+          ) : (
+            <select value={project} onChange={(event) => setProject(event.target.value)}>
+              {projects.map((p) => (
+                <option key={p.slug} value={p.slug}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          )}
           <span className="dialog-arrow">›</span>
           <span className="dialog-kind">New plan</span>
         </div>
