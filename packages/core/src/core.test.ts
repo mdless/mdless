@@ -12,6 +12,7 @@ import {
   mergeGeneratedPlan,
   parsePlan,
   readPlanAsset,
+  cleanShortTitle,
   sanitizePlanTitle,
   togglePlanTask,
   updatePlanFrontMatter,
@@ -213,6 +214,13 @@ describe("plans", () => {
     expect(sanitizePlanTitle("Um título muito longo que passa bastante do limite definido para testar o corte", 40)).toBe(
       "Um título muito longo que passa",
     );
+    // Short titles: same cleanup, capped at 6 words, never mid-word.
+    expect(cleanShortTitle('# "Adicionar botão de arquivar tasks."')).toBe("Adicionar botão de arquivar tasks");
+    expect(cleanShortTitle("Adicionar filtro de status nos planos do projeto atual")).toBe(
+      "Adicionar filtro de status nos planos",
+    );
+    expect(cleanShortTitle("Corrigir o scroll da lista toda, e testes")).toBe("Corrigir o scroll da lista toda");
+    expect(cleanShortTitle("   \n  ")).toBeNull();
     const flipped = togglePlanTask(raw, 0);
     expect(flipped).toContain("- [x] First");
     expect(flipped).toContain("- [x] Second");
