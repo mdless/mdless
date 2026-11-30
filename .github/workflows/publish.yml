@@ -1,9 +1,10 @@
 # Keep this file name: the trusted publisher on npmjs.com points to publish.yml.
 #
-# Every pull request runs the checks. Merging a pull request stops its run.
-# A push to main runs only when it changes the CLI (apps/cli): the CLI checks
-# again, then semantic-release, which reads the commit messages since the last
-# tag and decides the next version:
+# Every pull request and every push to main runs the checks, so each commit
+# on main shows its status. Merging a pull request stops the run of the pull
+# request. A push to main then runs semantic-release, which reads the commit
+# messages since the last tag that change apps/cli and decides the next version
+# (a push that does not change the CLI gives no release):
 #   fix: / perf:                 -> patch
 #   feat:                        -> minor
 #   feat!: / BREAKING CHANGE:    -> major
@@ -14,7 +15,6 @@ name: Publish to npm
 on:
   push:
     branches: [main]
-    paths: ["apps/cli/**"]
   pull_request:
     # "closed" starts a run that cancels the one in progress (see concurrency)
     # and skips every job, so a merged pull request stops its CI.
@@ -61,10 +61,9 @@ jobs:
         working-directory: apps/cli
 
   # Starts the desktop app with Electron and uses it like a user. A fake
-  # claude answers for the agent, so it spends no tokens. Pull requests only:
-  # a release of the CLI does not need it.
+  # claude answers for the agent, so it spends no tokens.
   e2e:
-    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -100,7 +99,7 @@ jobs:
           retention-days: 7
 
   release:
-    needs: [test]
+    needs: [test, e2e]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:

@@ -19,7 +19,7 @@ One repository with three parts, as Bun workspaces:
 
 Tool versions are in `mise.toml`. Run `mise run setup` at the root: it installs Bun and Node, then the dependencies. T3 Code runs it on every new worktree.
 
-From the root, `bun run typecheck`, `bun run test` and `bun run build` run in every part. `bun run e2e` runs the end-to-end tests of the desktop app. CI runs all four on every pull request, and stops when the pull request is merged.
+From the root, `bun run typecheck`, `bun run test` and `bun run build` run in every part. `bun run e2e` runs the end-to-end tests of the desktop app. CI runs all four on every pull request and every push to `main`. Merging a pull request stops the run of the pull request.
 
 ## Desktop app
 
@@ -115,7 +115,7 @@ Whenever you change the data model (files/folders in `~/.mdless`, front matter f
 
 ### Releasing
 
-Do not publish by hand. Only the CLI is published. A push to `main` (eg a merged pull request) that changes `apps/cli` runs `.github/workflows/publish.yml`; other pushes run no CI. It runs the checks again. If they pass, semantic-release reads the commit messages since the last release and picks the next version:
+Do not publish by hand. Only the CLI is published. Every push to `main` (eg a merged pull request) runs `.github/workflows/publish.yml`. It runs the checks of every part, so each commit shows its status. If they pass, semantic-release reads the commit messages since the last release and picks the next version:
 
 | Commit                                            | Release                  |
 | ------------------------------------------------- | ------------------------ |
