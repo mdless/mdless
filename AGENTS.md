@@ -64,6 +64,8 @@ Every PR that changes the desktop app shows the e2e screenshots of the flows it 
 - No test covers the change yet? Add one first, so the screenshot comes from it.
 - Also add a `## Checks` section with the results of typecheck, test, build and e2e.
 
+No tool or agent attribution in PR descriptions or commit messages: no "🤖 Generated with Claude Code" footer, no `Co-Authored-By:` trailer for an agent.
+
 ## CLI
 
 The CLI lives in `apps/cli`. Run its checks from that folder.
