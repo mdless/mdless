@@ -264,10 +264,27 @@ code { font-family: var(--mono); font-size: 0.92em; background: var(--hover); pa
   line-height: 1.5;
   color: var(--fg);
 }
-.plan-task input { margin-top: 3px; width: 14px; height: 14px; accent-color: var(--fg); flex-shrink: 0; }
-.plan-task.is-done span { text-decoration: line-through; color: var(--muted); }
+.plan-check {
+  margin-top: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1.5px solid var(--border-strong);
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  line-height: 1;
+  flex-shrink: 0;
+  color: #fff;
+}
+.plan-check.is-done {
+  background: var(--fg);
+  border-color: var(--fg);
+}
+.plan-task.is-done span:last-child { text-decoration: line-through; color: var(--muted); }
 .plan-empty-task { color: var(--subtle); font-style: italic; }
 .plan-bullet { display: flex; gap: 8px; padding: 3px 0; font-size: 13.5px; line-height: 1.55; color: var(--fg-2); }
+.plan-bullet.is-nested { padding-left: 22px; color: var(--muted); font-size: 13px; }
 .plan-figure { margin: 14px 0; }
 .plan-figure img { max-width: 100%; border-radius: 8px; border: 1px solid var(--border); display: block; }
 .plan-img-missing { font-size: 12px; color: var(--muted); padding: 10px 12px; border: 1px dashed var(--border-strong); border-radius: 8px; margin: 10px 0; }

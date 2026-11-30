@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Plan, PlanningStatus, Project } from "../../shared/api";
 import { NO_PROJECT_SLUG, STATUSES, STATUS_LABELS, age, projectColor, type Status } from "./format";
 import { ProgressRing, SpinnerIcon, StatusIcon } from "./icons";
@@ -24,32 +24,6 @@ function updateStatusInMarkdown(raw: string, status: Status): string {
   return `---\n${updated}\n---${raw.slice(match[0].length)}`;
 }
 
-function toggleTaskInMarkdown(raw: string, taskIndex: number): string {
-  const body = stripFrontMatter(raw);
-  const offset = raw.length - body.length;
-  const lines = body.split(/\r?\n/);
-  let seen = 0;
-  for (let i = 0; i < lines.length; i++) {
-    const m = lines[i].match(/^(\s*[-*]\s+\[)([ xX])(\]\s+.*)$/);
-    if (!m) continue;
-    if (seen === taskIndex) {
-      lines[i] = `${m[1]}${m[2] === " " ? "x" : " "}${m[3]}`;
-      break;
-    }
-    seen++;
-  }
-  return raw.slice(0, offset) + lines.join("\n");
-}
-
-function appendImageToMarkdown(raw: string, alt: string, relPath: string): string {
-  const line = `![${alt}](${relPath})`;
-  const h2 = raw.search(/\r?\n##\s+/);
-  if (h2 !== -1) {
-    return `${raw.slice(0, h2).trimEnd()}\n\n${line}\n${raw.slice(h2)}`;
-  }
-  return `${raw.trimEnd()}\n\n${line}\n`;
-}
-
 function renderInline(text: string): ReactNode[] {
   const parts: ReactNode[] = [];
   const regex = /(`[^`]+`|\*\*[^*]+\*\*)/g;
@@ -71,8 +45,8 @@ type Block =
   | { kind: "h1"; text: string }
   | { kind: "h2"; text: string }
   | { kind: "h3"; text: string }
-  | { kind: "task"; text: string; done: boolean; taskIndex: number }
-  | { kind: "bullet"; text: string }
+  | { kind: "task"; text: string; done: boolean }
+  | { kind: "bullet"; text: string; indent: boolean }
   | { kind: "image"; alt: string; src: string }
   | { kind: "code"; text: string }
   | { kind: "p"; text: string };
@@ -80,7 +54,6 @@ type Block =
 function parseBlocks(body: string): Block[] {
   const lines = body.split(/\r?\n/);
   const blocks: Block[] = [];
-  let taskIndex = 0;
   let inCode = false;
   let codeLines: string[] = [];
 
@@ -125,12 +98,12 @@ function parseBlocks(body: string): Block[] {
     }
     const task = line.match(/^\s*[-*]\s+\[([ xX])\]\s*(.*)$/);
     if (task) {
-      blocks.push({ kind: "task", done: task[1] !== " ", text: task[2], taskIndex: taskIndex++ });
+      blocks.push({ kind: "task", done: task[1] !== " ", text: task[2] });
       continue;
     }
-    const bullet = line.match(/^\s*[-*]\s+(.+)$/);
+    const bullet = line.match(/^(\s*)[-*]\s+(.+)$/);
     if (bullet) {
-      blocks.push({ kind: "bullet", text: bullet[1] });
+      blocks.push({ kind: "bullet", text: bullet[2], indent: bullet[1].length >= 2 });
       continue;
     }
     blocks.push({ kind: "p", text: trimmed });
@@ -179,132 +152,22 @@ function PlanAssetImage({ planFile, src, alt }: { planFile: string; src: string;
 
 export function PlanView({ plan, project, slugs, planningState, onBack }: Props) {
   const [raw, setRaw] = useState<string | null>(null);
-  const [mode, setMode] = useState<"view" | "edit">("view");
-  const [dirty, setDirty] = useState(false);
-  const saveTimer = useRef<number | undefined>(undefined);
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const rawRef = useRef<string | null>(null);
-  rawRef.current = raw;
 
   const load = useCallback(async () => {
     const content = await window.mdless.readPlan(plan.file);
     setRaw(content);
-    setDirty(false);
   }, [plan.file]);
 
   useEffect(() => {
     void load();
-  }, [load]);
-
-  // Refresh when updated externally on disk, unless the user has unsaved edits.
-  useEffect(() => {
-    if (!dirty) void load();
-  }, [plan.updatedAt, dirty, load]);
-
-  const flushSave = useCallback(
-    async (next: string) => {
-      window.clearTimeout(saveTimer.current);
-      await window.mdless.writePlan(plan.file, next);
-      setDirty(false);
-    },
-    [plan.file],
-  );
-
-  const scheduleSave = useCallback(
-    (next: string) => {
-      setRaw(next);
-      setDirty(true);
-      window.clearTimeout(saveTimer.current);
-      saveTimer.current = window.setTimeout(() => {
-        void flushSave(next);
-      }, 350);
-    },
-    [flushSave],
-  );
-
-  useEffect(() => {
-    return () => {
-      window.clearTimeout(saveTimer.current);
-    };
-  }, []);
+  }, [load, plan.updatedAt]);
 
   const handleStatusChange = async (status: Status) => {
     if (raw === null) return;
     const next = updateStatusInMarkdown(raw, status);
     setRaw(next);
-    await flushSave(next);
+    await window.mdless.writePlan(plan.file, next);
   };
-
-  const handleToggleTask = async (taskIndex: number) => {
-    if (raw === null) return;
-    const next = toggleTaskInMarkdown(raw, taskIndex);
-    setRaw(next);
-    await flushSave(next);
-  };
-
-  const handlePasteImages = useCallback(
-    async (files: File[]) => {
-      const current = rawRef.current;
-      if (current === null) return;
-      const imageFiles = files.filter((f) => f.type.startsWith("image/"));
-      if (imageFiles.length === 0) return;
-
-      let next = current;
-      const inserted: string[] = [];
-      for (const file of imageFiles) {
-        const rel = await window.mdless.addPlanImage(plan.file, {
-          name: file.name || undefined,
-          mimeType: file.type || "image/png",
-          data: new Uint8Array(await file.arrayBuffer()),
-        });
-        const alt = file.name?.replace(/\.[^.]+$/, "").replace(/[\[\]]/g, "") || "Image";
-        inserted.push(`![${alt}](${rel})`);
-      }
-
-      if (mode === "edit" && textareaRef.current) {
-        const el = textareaRef.current;
-        const start = el.selectionStart ?? next.length;
-        const end = el.selectionEnd ?? next.length;
-        const snippet = inserted.join("\n");
-        next = `${next.slice(0, start)}${snippet}${next.slice(end)}`;
-      } else {
-        for (const md of inserted) {
-          const m = md.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
-          if (m) next = appendImageToMarkdown(next, m[1], m[2]);
-        }
-      }
-      setRaw(next);
-      await flushSave(next);
-    },
-    [flushSave, mode, plan.file],
-  );
-
-  useEffect(() => {
-    const onPaste = (event: ClipboardEvent) => {
-      const items = Array.from(event.clipboardData?.items ?? []);
-      const files = items
-        .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
-        .map((item) => item.getAsFile())
-        .filter((file): file is File => file !== null);
-      const fallback =
-        files.length > 0 ? files : Array.from(event.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/"));
-      if (fallback.length === 0) return;
-      event.preventDefault();
-      void handlePasteImages(fallback);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s" && rawRef.current !== null) {
-        event.preventDefault();
-        void flushSave(rawRef.current);
-      }
-    };
-    window.addEventListener("paste", onPaste);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("paste", onPaste);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [flushSave, handlePasteImages]);
 
   const blocks = useMemo(() => (raw === null ? [] : parseBlocks(stripFrontMatter(raw))), [raw]);
   const isPlanning = planningState?.status === "running";
@@ -314,13 +177,7 @@ export function PlanView({ plan, project, slugs, planningState, onBack }: Props)
     <main className="main">
       <div className="top">
         <div className="crumb">
-          <button
-            className="back-btn"
-            onClick={async () => {
-              if (dirty && rawRef.current !== null) await flushSave(rawRef.current);
-              onBack();
-            }}
-          >
+          <button className="back-btn" onClick={onBack}>
             ← Tasks
           </button>
           <span>/</span>
@@ -360,20 +217,6 @@ export function PlanView({ plan, project, slugs, planningState, onBack }: Props)
               ))}
             </select>
           </label>
-          <div className="seg">
-            <button
-              className={mode === "view" ? "on" : ""}
-              onClick={async () => {
-                if (dirty && rawRef.current !== null) await flushSave(rawRef.current);
-                setMode("view");
-              }}
-            >
-              View
-            </button>
-            <button className={mode === "edit" ? "on" : ""} onClick={() => setMode("edit")}>
-              Edit
-            </button>
-          </div>
         </div>
       </div>
 
@@ -397,75 +240,57 @@ export function PlanView({ plan, project, slugs, planningState, onBack }: Props)
         </div>
       )}
 
-      {mode === "edit" ? (
-        <div className="plan-editor-wrap">
-          <textarea
-            ref={textareaRef}
-            autoFocus
-            className="plan-editor"
-            spellCheck={false}
-            value={raw ?? ""}
-            onChange={(e) => scheduleSave(e.target.value)}
-            onBlur={() => {
-              if (dirty && rawRef.current !== null) void flushSave(rawRef.current);
-            }}
-          />
-          <div className="plan-editor-bar">
-            <span>{dirty ? "Saving..." : "Saved"}</span>
-            <span>{window.mdless.platform === "darwin" ? "⌘V" : "Ctrl+V"} to paste images</span>
+      <div className="scroll">
+        <article className="plan-doc">
+          <div className="plan-meta">
+            {plan.tasksTotal > 0 && (
+              <span className="pill">
+                <ProgressRing done={plan.tasksDone} total={plan.tasksTotal} />
+                {plan.tasksDone}/{plan.tasksTotal} steps
+              </span>
+            )}
+            {plan.source && <span className="pill">{plan.source}</span>}
+            <span className="plan-updated">Updated {age(plan.updatedAt)}</span>
           </div>
-        </div>
-      ) : (
-        <div className="scroll">
-          <article className="plan-doc">
-            <div className="plan-meta">
-              {plan.tasksTotal > 0 && (
-                <span className="pill">
-                  <ProgressRing done={plan.tasksDone} total={plan.tasksTotal} />
-                  {plan.tasksDone}/{plan.tasksTotal} steps
-                </span>
-              )}
-              {plan.source && <span className="pill">{plan.source}</span>}
-              <span className="plan-updated">Updated {age(plan.updatedAt)}</span>
-            </div>
 
-            {blocks.map((block, i) => {
-              switch (block.kind) {
-                case "h1":
-                  return <h1 key={i}>{renderInline(block.text)}</h1>;
-                case "h2":
-                  return <h2 key={i}>{renderInline(block.text)}</h2>;
-                case "h3":
-                  return <h3 key={i}>{renderInline(block.text)}</h3>;
-                case "task":
-                  return (
-                    <label key={i} className={`plan-task ${block.done ? "is-done" : ""}`}>
-                      <input type="checkbox" checked={block.done} onChange={() => void handleToggleTask(block.taskIndex)} />
-                      <span>{block.text ? renderInline(block.text) : <em className="plan-empty-task">Empty task</em>}</span>
-                    </label>
-                  );
-                case "bullet":
-                  return (
-                    <div key={i} className="plan-bullet">
-                      <span>•</span>
-                      <span>{renderInline(block.text)}</span>
-                    </div>
-                  );
-                case "image":
-                  return <PlanAssetImage key={i} planFile={plan.file} src={block.src} alt={block.alt} />;
-                case "code":
-                  return (
-                    <pre key={i} className="plan-code">
-                      <code>{block.text}</code>
-                    </pre>
-                  );
-                case "p":
-                  return <p key={i}>{renderInline(block.text)}</p>;
-              }
-            })}
-          </article>
-        </div>
-      )}
+          {blocks.map((block, i) => {
+            switch (block.kind) {
+              case "h1":
+                return <h1 key={i}>{renderInline(block.text)}</h1>;
+              case "h2":
+                return <h2 key={i}>{renderInline(block.text)}</h2>;
+              case "h3":
+                return <h3 key={i}>{renderInline(block.text)}</h3>;
+              case "task":
+                return (
+                  <div key={i} className={`plan-task ${block.done ? "is-done" : ""}`}>
+                    <span className={`plan-check ${block.done ? "is-done" : ""}`} aria-hidden="true">
+                      {block.done ? "✓" : ""}
+                    </span>
+                    <span>{block.text ? renderInline(block.text) : <em className="plan-empty-task">Empty step</em>}</span>
+                  </div>
+                );
+              case "bullet":
+                return (
+                  <div key={i} className={`plan-bullet ${block.indent ? "is-nested" : ""}`}>
+                    <span>•</span>
+                    <span>{renderInline(block.text)}</span>
+                  </div>
+                );
+              case "image":
+                return <PlanAssetImage key={i} planFile={plan.file} src={block.src} alt={block.alt} />;
+              case "code":
+                return (
+                  <pre key={i} className="plan-code">
+                    <code>{block.text}</code>
+                  </pre>
+                );
+              case "p":
+                return <p key={i}>{renderInline(block.text)}</p>;
+            }
+          })}
+        </article>
+      </div>
     </main>
   );
 }
