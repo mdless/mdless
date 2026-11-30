@@ -51,6 +51,9 @@ function windowBackground(): string {
 }
 let watcher: FSWatcher | null = null;
 
+// Set by the e2e tests: the window stays hidden and never takes focus.
+const headless = process.env.MDLESS_HEADLESS === "1";
+
 function createWindow() {
   window = new BrowserWindow({
     width: 1280,
@@ -62,7 +65,13 @@ function createWindow() {
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
     autoHideMenuBar: true,
     icon,
-    webPreferences: { preload: join(__dirname, "../preload/index.js"), sandbox: false },
+    show: !headless,
+    webPreferences: {
+      preload: join(__dirname, "../preload/index.js"),
+      sandbox: false,
+      // A hidden window must keep painting, for screenshots.
+      backgroundThrottling: !headless,
+    },
   });
   window.on("closed", () => (window = null));
 
@@ -163,7 +172,10 @@ ipcMain.handle("mdless:openFile", async (_event, file: string) => {
 app.whenReady().then(async () => {
   // In development the app runs inside the Electron binary, so the Dock shows
   // the Electron icon unless we set ours.
-  if (process.platform === "darwin") app.dock?.setIcon(icon);
+  if (process.platform === "darwin") {
+    if (headless) app.dock?.hide();
+    else app.dock?.setIcon(icon);
+  }
   onPlanningChange((snapshot) => window?.webContents.send("mdless:planning", snapshot));
   theme = (await readSettings()).theme;
   nativeTheme.themeSource = theme;
