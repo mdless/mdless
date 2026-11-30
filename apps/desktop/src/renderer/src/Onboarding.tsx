@@ -69,6 +69,9 @@ export function Onboarding({ existing, onDone, onCancel }: Props) {
           {repos !== null && visible.length === 0 && <div className="ob-empty">No repository matches.</div>}
           {visible.map((repo) => {
             const isAdded = added.has(repo.path);
+            const slash = repo.github?.indexOf("/") ?? -1;
+            const owner = slash > 0 ? repo.github!.slice(0, slash + 1) : null;
+            const title = slash > 0 ? repo.github!.slice(slash + 1) : repo.name;
             return (
               <label key={repo.path} className={`ob-row ${isAdded ? "is-added" : ""}`}>
                 <input
@@ -78,10 +81,12 @@ export function Onboarding({ existing, onDone, onCancel }: Props) {
                   onChange={() => toggle(repo.path)}
                 />
                 <div className="ob-repo">
-                  <div className="ob-name">{repo.name}</div>
+                  <div className="ob-name ellipsis">
+                    {owner && <span className="ob-owner">{owner}</span>}
+                    {title}
+                  </div>
                   <div className="ob-path">{tildify(repo.path)}</div>
                 </div>
-                {repo.github ? <span className="pill mono">{repo.github}</span> : <span />}
                 <span className="age">{isAdded ? "added" : repo.lastActivity ? age(repo.lastActivity) : ""}</span>
               </label>
             );
