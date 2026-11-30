@@ -71,8 +71,9 @@
     --red-bd: rgba(239,68,68,.35);
     --red-bg: rgba(239,68,68,.10);
   }
-  /* The logos are black ink on a transparent background: turn the ink white. */
-  .ws-logo, .ob-logo { filter: invert(1); }
+  /* The logo is black ink on a transparent background: turn the ink white.
+     Not .ob-logo: the onboarding card stays light in both themes. */
+  .ws-logo { filter: invert(1); }
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body, #root { height: 100%; }
