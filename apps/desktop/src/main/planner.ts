@@ -8,8 +8,8 @@ import {
   updatePlanTitle,
   worktreesDir,
 } from "@mdless/core";
-import { execFile, spawn } from "node:child_process";
-import { access, appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { access, appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -33,6 +33,42 @@ type Listener = (snapshot: Record<string, AgentRunStatus>) => void;
 
 const runs = new Map<string, AgentRunStatus>();
 const listeners = new Set<Listener>();
+
+// One per active run. Lets stopRun kill the agent and tells the run to stop
+// writing to the plan, the log and the status.
+type RunControl = { child: ChildProcess | null; stopped: boolean };
+const controls = new Map<string, RunControl>();
+
+class RunStopped extends Error {}
+
+function startControl(planFile: string): RunControl {
+  const control: RunControl = { child: null, stopped: false };
+  controls.set(planFile, control);
+  return control;
+}
+
+function checkStopped(control: RunControl) {
+  if (control.stopped) throw new RunStopped("Run stopped");
+}
+
+function endControl(planFile: string, control: RunControl) {
+  if (controls.get(planFile) === control) controls.delete(planFile);
+}
+
+// Stops the agent working on a plan, if any, and clears its status.
+export function stopRun(planFile: string): void {
+  const control = controls.get(planFile);
+  if (control) {
+    control.stopped = true;
+    control.child?.kill("SIGTERM");
+    controls.delete(planFile);
+  }
+  if (runs.delete(planFile) || control) emit();
+}
+
+export async function deleteAgentLog(planFile: string): Promise<void> {
+  await rm(logFileFor(planFile), { force: true });
+}
 
 function logFileFor(planFile: string): string {
   const projectSlug = basename(dirname(dirname(planFile)));
@@ -124,14 +160,16 @@ function runClaudeStream(params: {
   kind: "plan" | "build";
   startedAt: number;
   writingDetail: string;
+  control: RunControl;
 }): Promise<{ text: string; allText: string }> {
-  const { cwd, args, planFile, kind, startedAt, writingDetail } = params;
+  const { cwd, args, planFile, kind, startedAt, writingDetail, control } = params;
   return new Promise((resolvePromise, rejectPromise) => {
     const child = spawn("claude", args, {
       cwd,
       env: buildEnv(),
       stdio: ["ignore", "pipe", "pipe"],
     });
+    control.child = child;
 
     let buf = "";
     let stderr = "";
@@ -141,7 +179,7 @@ function runClaudeStream(params: {
     const textChunks: string[] = [];
 
     const handleLine = (line: string) => {
-      if (!line.trim()) return;
+      if (control.stopped || !line.trim()) return;
       let evt: Record<string, any>;
       try {
         evt = JSON.parse(line);
@@ -204,6 +242,11 @@ function runClaudeStream(params: {
     child.on("error", (err) => rejectPromise(new Error(`Failed to start claude: ${err.message}`)));
     child.on("exit", (code) => {
       if (buf.trim()) handleLine(buf);
+      control.child = null;
+      if (control.stopped) {
+        rejectPromise(new RunStopped("Run stopped"));
+        return;
+      }
       const text = resultText || lastAssistantText;
       if (code !== 0) {
         rejectPromise(new Error(stderr.trim() || `claude exited with code ${code}`));
@@ -291,6 +334,7 @@ export async function runPlanner(params: {
 }): Promise<void> {
   const { planFile, projectPath, prompt, isNoProject = false } = params;
   if (runs.get(planFile)?.status === "running") return;
+  const control = startControl(planFile);
   const startedAt = Date.now();
   await appendLog(planFile, { at: startedAt, kind: "status", text: "Picking a short title…" });
   runs.set(planFile, { kind: "plan", status: "running", detail: "Picking a title…", startedAt });
@@ -299,6 +343,7 @@ export async function runPlanner(params: {
   try {
     // Step 1: fast Haiku call to generate a crisp 3–5 word title right away.
     const shortTitle = await generateShortTitle(prompt);
+    checkStopped(control);
     if (shortTitle) {
       const currentRaw = await readFile(planFile, "utf8");
       await writeFile(planFile, updatePlanTitle(currentRaw, shortTitle), "utf8");
@@ -334,7 +379,9 @@ export async function runPlanner(params: {
       kind: "plan",
       startedAt,
       writingDetail: "Sketching out the plan…",
+      control,
     });
+    checkStopped(control);
 
     if (!text.trim()) throw new Error("Agent returned an empty plan.");
 
@@ -345,10 +392,13 @@ export async function runPlanner(params: {
     runs.delete(planFile);
     emit();
   } catch (err) {
+    if (control.stopped) return;
     const message = err instanceof Error ? err.message : String(err);
     await appendLog(planFile, { at: Date.now(), kind: "error", text: message });
     runs.set(planFile, { kind: "plan", status: "error", detail: message.slice(0, 160), startedAt });
     emit();
+  } finally {
+    endControl(planFile, control);
   }
 }
 
@@ -483,6 +533,7 @@ export async function runBuilder(params: {
 }): Promise<void> {
   const { planFile, projectSlug, projectPath, planSlug, isNoProject = false } = params;
   if (runs.get(planFile)?.status === "running") return;
+  const control = startControl(planFile);
   const startedAt = Date.now();
   await appendLog(planFile, {
     at: startedAt,
@@ -507,6 +558,7 @@ export async function runBuilder(params: {
       branch = wt.branch;
       worktreePath = wt.worktreePath;
       cwd = wt.worktreePath;
+      checkStopped(control);
       await appendLog(planFile, { at: Date.now(), kind: "status", text: "Workspace ready, starting build…" });
     }
 
@@ -543,9 +595,11 @@ export async function runBuilder(params: {
       kind: "build",
       startedAt,
       writingDetail: "Bringing it to life…",
+      control,
     });
 
     const prUrl = isNoProject ? null : (extractPrUrl(allText) ?? (await detectBranchPrUrl(cwd)));
+    checkStopped(control);
     const latestRaw = await readFile(planFile, "utf8");
     const finalRaw = updatePlanFrontMatter(latestRaw, {
       status: isNoProject ? "done" : "review",
@@ -561,9 +615,12 @@ export async function runBuilder(params: {
     runs.delete(planFile);
     emit();
   } catch (err) {
+    if (control.stopped) return;
     const message = err instanceof Error ? err.message : String(err);
     await appendLog(planFile, { at: Date.now(), kind: "error", text: message });
     runs.set(planFile, { kind: "build", status: "error", detail: message.slice(0, 160), startedAt });
     emit();
+  } finally {
+    endControl(planFile, control);
   }
 }

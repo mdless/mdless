@@ -71,5 +71,6 @@ The desktop app is in development and not released yet.
 - Long plans and long task lists scroll, while the header with `← Tasks`, `Launch` and the stage select stays fixed.
 - Tasks in the `Plan` stage with a ready plan show a `Launch` button (both in the list and inside the task view) that creates an isolated git worktree in `~/.mdless/worktrees/`, runs an autonomous Claude build agent end-to-end, checks off steps live, opens a pull request by default, and moves the task to `Review`.
 - Inside a task view, a collapsed-by-default `Agent activity` drawer lets you inspect what the agent did or is doing live whenever you want, without cluttering the normal view.
+- Delete a task with `Delete` in the task view, or right-click it in the list and pick `Delete task`. mdless asks first. It removes the plan and its agent activity from `~/.mdless`, and stops the agent if one is running. Your repository, branch and worktree are never touched.
 - Clicking a PR pill opens the PR description right inside mdless (use `⌘+click` / `Ctrl+click` to open it in your browser).
 - When a plan file changes, the page updates on its own.

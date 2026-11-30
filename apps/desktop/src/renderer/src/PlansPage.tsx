@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import type { Plan, PlanImage, PlanningStatus, Project } from "../../shared/api";
 import { NO_PROJECT, NO_PROJECT_SLUG, STATUSES, STATUS_HINTS, STATUS_LABELS, age, projectColor, type Status } from "./format";
+import { DeleteTaskDialog } from "./DeleteTaskDialog";
 import { ProgressRing, SpinnerIcon, StatusIcon } from "./icons";
 
 type Props = {
@@ -15,11 +16,29 @@ type Props = {
 export function PlansPage({ projects, project, plans, planning, onOpenPlan, onOpenPr }: Props) {
   const [collapsed, setCollapsed] = useState<Set<Status>>(new Set(["done"]));
   const [creating, setCreating] = useState(false);
+  const [menu, setMenu] = useState<{ plan: Plan; x: number; y: number } | null>(null);
+  const [deleting, setDeleting] = useState<Plan | null>(null);
   const names = new Map<string, string>([
     [NO_PROJECT_SLUG, NO_PROJECT.name],
     ...projects.map((p): [string, string] => [p.slug, p.name]),
   ]);
   const slugs = projects.map((p) => p.slug);
+
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("blur", close);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("blur", close);
+    };
+  }, [menu]);
 
   const toggle = (status: Status) => {
     const next = new Set(collapsed);
@@ -66,6 +85,13 @@ export function PlansPage({ projects, project, plans, planning, onOpenPlan, onOp
                       color={plan.project === NO_PROJECT_SLUG ? "#71717a" : projectColor(plan.project, slugs)}
                       onOpen={() => onOpenPlan(plan)}
                       onOpenPr={onOpenPr}
+                      onContextMenu={(x, y) =>
+                        setMenu({
+                          plan,
+                          x: Math.min(x, window.innerWidth - 188),
+                          y: Math.min(y, window.innerHeight - 96),
+                        })
+                      }
                     />
                   ))}
               </section>
@@ -73,6 +99,38 @@ export function PlansPage({ projects, project, plans, planning, onOpenPlan, onOp
           })
         )}
       </div>
+
+      {menu && (
+        <div className="ctx-menu" style={{ left: menu.x, top: menu.y }} onPointerDown={(e) => e.stopPropagation()}>
+          <button
+            onClick={() => {
+              const plan = menu.plan;
+              setMenu(null);
+              onOpenPlan(plan);
+            }}
+          >
+            Open task
+          </button>
+          <div className="ctx-sep" />
+          <button
+            className="danger"
+            onClick={() => {
+              setDeleting(menu.plan);
+              setMenu(null);
+            }}
+          >
+            Delete task
+          </button>
+        </div>
+      )}
+
+      {deleting && (
+        <DeleteTaskDialog
+          plan={deleting}
+          isRunning={planning[deleting.file]?.status === "running"}
+          onClose={() => setDeleting(null)}
+        />
+      )}
 
       {creating && (
         <NewTaskDialog
@@ -98,6 +156,7 @@ function TaskRow({
   color,
   onOpen,
   onOpenPr,
+  onContextMenu,
 }: {
   plan: Plan;
   planningState: PlanningStatus | null;
@@ -105,6 +164,7 @@ function TaskRow({
   color: string;
   onOpen: () => void;
   onOpenPr: (url: string) => void;
+  onContextMenu: (x: number, y: number) => void;
 }) {
   const isRunning = planningState?.status === "running";
   const isBuilding = isRunning && planningState.kind === "build";
@@ -117,6 +177,10 @@ function TaskRow({
       role="button"
       tabIndex={0}
       onClick={onOpen}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onContextMenu(e.clientX, e.clientY);
+      }}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();

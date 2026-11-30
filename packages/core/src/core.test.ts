@@ -7,6 +7,7 @@ import { findGitRepos } from "./discover.ts";
 import { githubSlug } from "./git.ts";
 import {
   createPlan,
+  deletePlan,
   extractPlanImages,
   listPlans,
   mergeGeneratedPlan,
@@ -148,6 +149,25 @@ describe("plans", () => {
     const plans = await listPlans(home);
     expect(plans.length).toBe(2);
     expect(plans[0]).toMatchObject({ project: "app", title: "Add a CSV export", status: "backlog", source: "manual" });
+  });
+
+  test("deletes a plan and refuses paths outside the plans", async () => {
+    const repo = join(dir, "code", "app");
+    await makeRepo(repo);
+    const project = await addProject(repo, home);
+    const file = await createPlan(project.slug, "Remove me", home);
+    const kept = await createPlan(project.slug, "Keep me", home);
+
+    await deletePlan(file, home);
+    const plans = await listPlans(home);
+    expect(plans.map((p) => p.file)).toEqual([kept]);
+
+    const outside = join(dir, "outside.md");
+    await writeFile(outside, "# Outside\n");
+    await expect(deletePlan(outside, home)).rejects.toThrow();
+    await expect(deletePlan(join(home, "projects", "..", "x.md"), home)).rejects.toThrow();
+    await expect(deletePlan(join(home, "projects", "app", "project.json"), home)).rejects.toThrow();
+    expect(await readFile(outside, "utf8")).toContain("Outside");
   });
 
   test("saves pasted images in generic ~/.mdless/assets store with deduplication", async () => {

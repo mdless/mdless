@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { ASSET_PROTOCOL, mimeForExtension, readAsset, resolveAssetPath, saveAsset, type AssetInput } from "./assets.ts";
 import { mdlessHome, projectsDir } from "./home.ts";
@@ -159,6 +159,15 @@ export async function createPlan(project: string, titleOrPrompt: string, homeOrO
     { flag: "wx" },
   );
   return file;
+}
+
+// Deletes a plan file. Refuses anything that is not a ".md" file inside the
+// projects folder of the mdless home. The repository is never touched.
+export async function deletePlan(file: string, home = mdlessHome()): Promise<void> {
+  const root = resolve(projectsDir(home));
+  const target = resolve(file);
+  if (!target.startsWith(root + sep) || !target.endsWith(".md")) throw new Error("Refused to delete a file outside the mdless plans");
+  await rm(target, { force: true });
 }
 
 // Extracts relative Markdown image references (e.g. "assets/foo-1.png") from a plan.

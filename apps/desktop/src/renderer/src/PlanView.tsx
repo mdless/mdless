@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { AgentLogEntry, Plan, PlanningStatus, Project } from "../../shared/api";
 import { NO_PROJECT_SLUG, STATUSES, STATUS_LABELS, age, projectColor, type Status } from "./format";
 import { ProgressRing, SpinnerIcon, StatusIcon } from "./icons";
+import { DeleteTaskDialog } from "./DeleteTaskDialog";
 import { MarkdownDoc } from "./MarkdownDoc";
 
 type Props = {
@@ -11,6 +12,7 @@ type Props = {
   planningState: PlanningStatus | null;
   onOpenPr: (url: string) => void;
   onBack: () => void;
+  onDeleted: () => void;
 };
 
 function stripFrontMatter(raw: string): string {
@@ -26,10 +28,11 @@ function updateStatusInMarkdown(raw: string, status: Status): string {
   return `---\n${updated}\n---${raw.slice(match[0].length)}`;
 }
 
-export function PlanView({ plan, project, slugs, planningState, onOpenPr, onBack }: Props) {
+export function PlanView({ plan, project, slugs, planningState, onOpenPr, onBack, onDeleted }: Props) {
   const [raw, setRaw] = useState<string | null>(null);
   const [logOpen, setLogOpen] = useState(false);
   const [log, setLog] = useState<AgentLogEntry[]>([]);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const load = useCallback(async () => {
     const content = await window.mdless.readPlan(plan.file);
@@ -115,6 +118,9 @@ export function PlanView({ plan, project, slugs, planningState, onOpenPr, onBack
               ))}
             </select>
           </label>
+          <button className="btn" onClick={() => setConfirmingDelete(true)} title="Delete this task from mdless">
+            Delete
+          </button>
         </div>
       </div>
 
@@ -194,6 +200,15 @@ export function PlanView({ plan, project, slugs, planningState, onOpenPr, onBack
           )}
         </article>
       </div>
+
+      {confirmingDelete && (
+        <DeleteTaskDialog
+          plan={plan}
+          isRunning={isRunning}
+          onClose={() => setConfirmingDelete(false)}
+          onDeleted={onDeleted}
+        />
+      )}
     </main>
   );
 }
