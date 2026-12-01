@@ -594,20 +594,111 @@ code { font-family: var(--mono); font-size: 0.92em; background: var(--hover); pa
   background: var(--canvas);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 8px 12px;
-  max-height: 280px;
+  padding: 10px 14px;
+  max-height: 520px;
   overflow-y: auto;
-  font-family: var(--mono);
-  font-size: 11.5px;
-  line-height: 1.6;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.55;
   user-select: text;
 }
-.activity-row { display: grid; grid-template-columns: 64px 1fr; gap: 10px; padding: 2px 0; color: var(--fg-2); }
-.activity-row.kind-status { color: var(--fg); font-weight: 500; }
-.activity-row.kind-error { color: var(--red-fg); }
-.activity-row.kind-comment { color: #7c3aed; }
-.activity-time { color: var(--subtle); font-variant-numeric: tabular-nums; }
+.activity-row { color: var(--fg-2); min-width: 0; }
+.activity-row.kind-status,
+.activity-row.kind-error { display: grid; grid-template-columns: 64px 1fr; gap: 10px; font-size: 12px; }
+.activity-row.kind-status { color: var(--muted); }
+.activity-row.kind-error {
+  color: var(--red-fg);
+  background: var(--red-bg);
+  border: 1px solid var(--red-bd);
+  border-radius: 6px;
+  padding: 6px 8px;
+  white-space: pre-wrap;
+}
+.activity-time { color: var(--subtle); font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums; }
+.activity-row.kind-error .activity-time { color: inherit; opacity: .7; }
 .activity-text { word-break: break-word; }
+
+/* The agent's messages, in Markdown, smaller than the plan. */
+.activity-row.kind-text { padding: 2px 0; }
+.activity-row.kind-text h1 { font-size: 15px; margin: 6px 0; }
+.activity-row.kind-text h2 { font-size: 14px; margin: 10px 0 6px; padding-bottom: 0; border-bottom: 0; }
+.activity-row.kind-text h3 { font-size: 13px; margin: 8px 0 4px; }
+.activity-row.kind-text p { font-size: 13px; margin-bottom: 6px; }
+.activity-row.kind-text p:last-child { margin-bottom: 0; }
+.activity-row.kind-text .plan-task,
+.activity-row.kind-text .plan-bullet { font-size: 13px; padding: 1px 0; }
+.activity-row.kind-text .plan-code { font-size: 11.5px; margin: 6px 0; }
+
+/* A comment from you, as a chat bubble on the right. */
+.activity-row.kind-comment {
+  align-self: flex-end;
+  max-width: 80%;
+  background: var(--purple-bg);
+  border: 1px solid var(--purple-bd);
+  color: var(--purple-fg);
+  border-radius: 10px;
+  padding: 6px 10px;
+  white-space: pre-wrap;
+}
+
+/* A tool call: one line, its output one click away. */
+.thread-tool {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 3px 6px;
+  margin-left: -6px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: left;
+}
+.thread-tool:not(:disabled):hover { background: var(--hover); color: var(--fg); }
+.thread-tool:disabled { cursor: default; }
+.thread-tool-chev { width: 12px; flex-shrink: 0; display: inline-flex; }
+.thread-tool-chev .chev { width: 12px; height: 12px; }
+.thread-tool-name { font-weight: 600; color: var(--fg-2); flex-shrink: 0; }
+/* Old logs: only the friendly phrase of the tool. */
+.thread-tool-phrase { color: var(--muted); }
+.thread-tool-input {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.thread-tool-failed {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--red-fg);
+  background: var(--red-bg);
+  border: 1px solid var(--red-bd);
+  border-radius: 99px;
+  padding: 0 6px;
+}
+.activity-row.is-failed .thread-tool-name { color: var(--red-fg); }
+.thread-tool-output {
+  margin: 4px 0 4px 18px;
+  padding: 8px 10px;
+  max-height: 260px;
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--fg-2);
+}
+.activity-row.is-failed .thread-tool-output { border-color: var(--red-bd); color: var(--red-fg); background: var(--red-bg); }
 .pr-loading { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
 
 /* THEME TOGGLE (SIDEBAR FOOTER) */

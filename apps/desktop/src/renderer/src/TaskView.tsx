@@ -5,6 +5,7 @@ import { Chevron, ProgressRing, SpinnerIcon, StatusIcon } from "./icons";
 import { DeleteTaskDialog } from "./DeleteTaskDialog";
 import { CommentDialog } from "./CommentDialog";
 import { MarkdownDoc, type CommentTarget } from "./MarkdownDoc";
+import { AgentThread } from "./AgentThread";
 
 type Props = {
   task: Task;
@@ -54,6 +55,13 @@ export function TaskView({ task, project, slugs, planningState, isRenaming = fal
   useEffect(() => {
     void loadLog();
   }, [loadLog, task.updatedAt, planningState?.detail, planningState?.status]);
+
+  // While open, follow the log as the agent writes it.
+  useEffect(() => {
+    if (!logOpen) return;
+    void loadLog();
+    return window.mdless.onChange(() => void loadLog());
+  }, [logOpen, loadLog]);
 
   const handleStatusChange = async (status: Status) => {
     if (raw === null) return;
@@ -292,19 +300,10 @@ export function TaskView({ task, project, slugs, planningState, isRenaming = fal
               <button className="activity-toggle" onClick={() => setLogOpen((v) => !v)}>
                 <Chevron open={logOpen} />
                 <span>Agent activity</span>
-                <span className="activity-count">{log.length}</span>
+                <span className="activity-count">{log.filter((entry) => entry.kind !== "tool_result").length}</span>
                 {isRunning && <span className="activity-live">live</span>}
               </button>
-              {logOpen && (
-                <div className="activity-list">
-                  {log.map((entry, idx) => (
-                    <div key={`${entry.at}-${idx}`} className={`activity-row kind-${entry.kind}`}>
-                      <span className="activity-time">{new Date(entry.at).toTimeString().slice(0, 8)}</span>
-                      <span className="activity-text">{entry.text}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
+              {logOpen && <AgentThread log={log} live={isRunning} />}
             </section>
           )}
         </article>
