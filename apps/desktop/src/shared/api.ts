@@ -24,10 +24,21 @@ export type {
   Theme,
 };
 
+// One line of ~/.mdless/runs/<project>/<task>.jsonl. Logs written before
+// `tool_result` and the optional fields existed still read fine.
 export type AgentLogEntry = {
   at: number;
-  kind: "status" | "tool" | "text" | "error" | "comment";
+  kind: "status" | "tool" | "tool_result" | "text" | "error" | "comment";
+  // The status, the agent's message (Markdown), the friendly phrase of a tool
+  // call, the output of a tool (cut to a few KB), the error or the comment.
   text: string;
+  // "tool" and "tool_result": the id of the tool call, to pair them.
+  id?: string;
+  // "tool": the tool name and what it works on (command, file, pattern…).
+  tool?: string;
+  input?: string;
+  // "tool_result": the tool failed.
+  isError?: boolean;
 };
 
 export type PlanningStatus = {

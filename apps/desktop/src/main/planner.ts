@@ -21,13 +21,24 @@ import { access, appendFile, mkdir, readFile, rm, writeFile } from "node:fs/prom
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
+import { MAX_RESULT_CHARS, describeToolInput, toolResultText, truncateText } from "./agent-log";
 
 const execFileAsync = promisify(execFile);
 
+// One line of ~/.mdless/runs/<project>/<task>.jsonl. Same as in shared/api.ts.
 export type AgentLogEntry = {
   at: number;
-  kind: "status" | "tool" | "text" | "error" | "comment";
+  kind: "status" | "tool" | "tool_result" | "text" | "error" | "comment";
+  // The status, the agent's message (Markdown), the friendly phrase of a tool
+  // call, the output of a tool (cut to a few KB), the error or the comment.
   text: string;
+  // "tool" and "tool_result": the id of the tool call, to pair them.
+  id?: string;
+  // "tool": the tool name and what it works on (command, file, pattern…).
+  tool?: string;
+  input?: string;
+  // "tool_result": the tool failed.
+  isError?: boolean;
 };
 
 export type AgentRunStatus = {
@@ -106,10 +117,22 @@ function logFileFor(taskFile: string): string {
   return join(runsDir(), projectSlug, `${taskSlug}.jsonl`);
 }
 
-async function appendLog(taskFile: string, entry: AgentLogEntry): Promise<void> {
+// Appends run one after the other per log file, so a tool result never lands
+// before its call, even when the events come in fast.
+const logQueues = new Map<string, Promise<void>>();
+
+function appendLog(taskFile: string, entry: AgentLogEntry): Promise<void> {
   const file = logFileFor(taskFile);
-  await mkdir(dirname(file), { recursive: true });
-  await appendFile(file, JSON.stringify(entry) + "\n", "utf8");
+  const write = async () => {
+    await mkdir(dirname(file), { recursive: true });
+    await appendFile(file, JSON.stringify(entry) + "\n", "utf8");
+  };
+  const next = (logQueues.get(file) ?? Promise.resolve()).then(write, write);
+  logQueues.set(file, next);
+  void next.finally(() => {
+    if (logQueues.get(file) === next) logQueues.delete(file);
+  });
+  return next;
 }
 
 export async function readAgentLog(taskFile: string): Promise<AgentLogEntry[]> {
@@ -124,7 +147,7 @@ export async function readAgentLog(taskFile: string): Promise<AgentLogEntry[]> {
         // skip malformed line
       }
     }
-    return entries.slice(-200);
+    return entries.slice(-500);
   } catch {
     return [];
   }
@@ -236,16 +259,24 @@ function runClaudeStream(params: {
         const texts: string[] = [];
         for (const block of evt.message.content) {
           if (block.type === "tool_use") {
-            const summary = summarizeTool(String(block.name ?? "tool"), block.input, toolStep++);
-            void appendLog(taskFile, { at: Date.now(), kind: "tool", text: summary });
+            const name = String(block.name ?? "tool");
+            // The friendly phrase is the status; the log keeps the real call.
+            const summary = summarizeTool(name, block.input, toolStep++);
+            void appendLog(taskFile, {
+              at: Date.now(),
+              kind: "tool",
+              text: summary,
+              id: typeof block.id === "string" ? block.id : undefined,
+              tool: name,
+              input: describeToolInput(name, block.input, cwd),
+            });
             runs.set(taskFile, { ...runs.get(taskFile), kind, status: "running", detail: summary, startedAt });
             emit();
           } else if (block.type === "text" && typeof block.text === "string" && block.text.trim()) {
             const trimmed = block.text.trim();
             texts.push(trimmed);
             textChunks.push(trimmed);
-            const short = trimmed.split("\n")[0].slice(0, 140);
-            void appendLog(taskFile, { at: Date.now(), kind: "text", text: short });
+            void appendLog(taskFile, { at: Date.now(), kind: "text", text: trimmed });
             runs.set(taskFile, { ...runs.get(taskFile), kind, status: "running", detail: writingDetail, startedAt });
             emit();
           }
@@ -254,20 +285,29 @@ function runClaudeStream(params: {
       } else if (evt.type === "user" && Array.isArray(evt.message?.content)) {
         for (const block of evt.message.content) {
           if (block.type === "tool_result") {
-            const raw =
-              typeof block.content === "string"
-                ? block.content
-                : Array.isArray(block.content)
-                  ? block.content.map((c: any) => c.text ?? "").join("\n")
-                  : "";
+            const raw = toolResultText(block.content);
             if (raw) textChunks.push(raw);
+            void appendLog(taskFile, {
+              at: Date.now(),
+              kind: "tool_result",
+              text: truncateText(raw.trim(), MAX_RESULT_CHARS),
+              id: typeof block.tool_use_id === "string" ? block.tool_use_id : undefined,
+              isError: block.is_error === true || undefined,
+            });
           }
         }
       } else if (evt.type === "result") {
-        if (evt.is_error && Array.isArray(evt.errors)) resultError = evt.errors.map(String).join("; ");
+        if (evt.is_error) {
+          const errors = Array.isArray(evt.errors) ? evt.errors.map(String) : [];
+          resultError = errors.join("; ") || (typeof evt.result === "string" ? evt.result.trim() : "") || "The agent stopped with an error";
+        }
         if (typeof evt.result === "string" && evt.result.trim()) {
           resultText = evt.result.trim();
           textChunks.push(resultText);
+          // Usually the agent's last message again; log it only when new.
+          if (!evt.is_error && resultText !== lastAssistantText.trim()) {
+            void appendLog(taskFile, { at: Date.now(), kind: "text", text: resultText });
+          }
         }
       }
     };
@@ -300,6 +340,8 @@ function runClaudeStream(params: {
         rejectPromise(new Error(detail || `claude exited with code ${code}`));
         return;
       }
+      // An error the run does not fail on (eg too many turns): log it anyway.
+      if (resultError) void appendLog(taskFile, { at: Date.now(), kind: "error", text: resultError });
       resolvePromise({ text, allText: textChunks.join("\n"), sessionId });
     });
   });

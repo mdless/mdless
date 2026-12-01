@@ -32,6 +32,8 @@ Each project can toggle external sources (`GitHub Issues`, `Sentry`, `Linear`, `
 
 To change a plan, hover one of its lines and click the `+` on its left. Write what should change and press `Send` (or `⌘↵`). The agent that wrote the plan gets your comment in the same Claude session, so it keeps its context, and rewrites the plan. mdless keeps that session as the thread of the task, in `~/.mdless/threads/<project>/<task>/<session id>.json`. Older tasks with no thread start a new session with the plan as context.
 
+To see what the agent does, open `Agent activity` at the end of a task. It shows the agent's messages, each tool it calls (the command, the file) and what the tool returned, live. mdless keeps it in `~/.mdless/runs/<project>/<task>.jsonl`, one entry per line.
+
 The build and merge agents save their session as a thread too, as soon as they start. Agents run inside the app, so closing it stops them, and their log says `Interrupted: the app was closed`. A task left in `Build` or `Shipping` with no agent shows `The agent stopped`, in the list and in the task. `Resume` continues the same Claude session in the worktree, where it stopped. With no session, or one Claude cannot find, it starts the build or merge over. `Back to Plan` (or `Back to Review` for a merge) moves the task back instead.
 
 To delete a task, use `Delete` in the task view, or right-click it in the list. mdless stops its agent and removes the task file, its activity log and its threads from `~/.mdless`. Your repository, branch and worktree stay as they are.

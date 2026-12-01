@@ -40,9 +40,14 @@ JSON
     ;;
 esac
 
-# The planner and builder calls read a stream of JSON events.
+# The planner and builder calls read a stream of JSON events: a message, a
+# tool that works, a tool that fails, then the result.
 cat <<'JSON'
 {"type":"system","subtype":"init","session_id":"e2e","tools":[]}
-{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{}}]}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Let me look at **the styles** first.\n\n- Find the colors\n- Check the settings"}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tool_1","name":"Bash","input":{"command":"ls src","description":"List the source files"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tool_1","content":"App.tsx\nstyles.css"}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tool_2","name":"Read","input":{"file_path":"src/theme.ts"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tool_2","is_error":true,"content":"File does not exist."}]}}
 {"type":"result","num_turns":1,"duration_ms":10,"total_cost_usd":0,"result":"# Add dark mode\n\nA dark theme for the app.\n\n## Phase 1 · Theme\n- [ ] Add a dark palette\n- [ ] Save the choice\n\n## Phase 2 · Verify\n- [ ] Screenshots in both themes\n"}
 JSON
