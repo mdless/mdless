@@ -85,6 +85,9 @@ export type MdlessApi = {
   commentOnTask: (file: string, comment: LineComment) => Promise<void>;
   regenerateTitle: (file: string) => Promise<string | null>;
   launchBuild: (file: string) => Promise<void>;
+  // Restarts the agent of a task left in Build or Shipping with no agent
+  // running. It continues the same session when it can.
+  resumeTask: (file: string) => Promise<void>;
   mergeTask: (file: string) => Promise<void>;
   readAgentLog: (file: string) => Promise<AgentLogEntry[]>;
   readPr: (url: string) => Promise<PrDetails>;

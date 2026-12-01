@@ -47,6 +47,12 @@ async function answer(text) {
     });
     process.exit(1);
   }
+  // A build that never ends, until the app stops it. The plan of the task
+  // asks for it with SLOW_BUILD.
+  if (!resume && text.includes("SLOW_BUILD")) {
+    send({ type: "system", subtype: "init", session_id: "slow", tools: [] });
+    await new Promise(() => {});
+  }
   if (turns++ === 0) send({ type: "system", subtype: "init", session_id: sessionId, tools: [] });
   // The planner and builder calls: a message, a tool that works, a tool that
   // fails, then the result.

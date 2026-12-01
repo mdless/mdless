@@ -32,7 +32,7 @@ test("comments on a plan line and the agent revises it in the same session", asy
   const threadFile = join(sandbox.mdless, "threads", "shop", taskSlug, "e2e.json");
   await expect.poll(() => existsSync(threadFile)).toBe(true);
   const thread = JSON.parse(await readFile(threadFile, "utf8"));
-  expect(thread).toMatchObject({ id: "e2e", agent: "claude", cwd: repo });
+  expect(thread).toMatchObject({ id: "e2e", agent: "claude", kind: "plan", cwd: repo });
 
   // Hover a step, click +, write a comment and send it.
   await row.click();
@@ -90,7 +90,7 @@ test("a task with no thread starts a new session to revise the plan", async ({ s
 
   // The new session becomes the thread of the task.
   const thread = JSON.parse(await readFile(join(sandbox.mdless, "threads", "shop", "fix-login", "e2e.json"), "utf8"));
-  expect(thread).toMatchObject({ id: "e2e", agent: "claude", cwd: repo });
+  expect(thread).toMatchObject({ id: "e2e", agent: "claude", kind: "plan", cwd: repo });
 });
 
 test("a session Claude cannot find is replaced by a new one", async ({ sandbox, launch }) => {
@@ -101,6 +101,7 @@ test("a session Claude cannot find is replaced by a new one", async ({ sandbox, 
   const old = {
     id: "missing",
     agent: "claude",
+    kind: "plan",
     cwd: repo,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",

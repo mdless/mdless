@@ -29,7 +29,8 @@ export type Sandbox = {
 
 type Fixtures = {
   sandbox: Sandbox;
-  // Starts the app in the sandbox and returns its window.
+  // Starts the app in the sandbox and returns its window. Calling it again
+  // quits the running app first, like a restart.
   launch: () => Promise<Page>;
 };
 
@@ -81,6 +82,7 @@ export const test = base.extend<Fixtures>({
   launch: async ({ sandbox }, use, testInfo) => {
     let app: ElectronApplication | undefined;
     await use(async () => {
+      if (app) await app.close();
       const env: Record<string, string> = {};
       for (const [key, value] of Object.entries(process.env)) if (value !== undefined) env[key] = value;
       delete env.ELECTRON_RUN_AS_NODE;
