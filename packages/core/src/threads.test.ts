@@ -26,7 +26,7 @@ describe("threads", () => {
 
   test("a task with no threads has none", async () => {
     expect(await listThreads(taskFile, home)).toEqual([]);
-    expect(await latestThread(taskFile, home)).toBeNull();
+    expect(await latestThread(taskFile, { home })).toBeNull();
   });
 
   test("saves a thread as one JSON file and reads it back", async () => {
@@ -35,6 +35,7 @@ describe("threads", () => {
     expect(thread).toEqual({
       id: "abc-123",
       agent: "claude",
+      kind: "plan",
       cwd: "/code/shop",
       createdAt: now.toISOString(),
       updatedAt: now.toISOString(),
@@ -56,8 +57,24 @@ describe("threads", () => {
   test("the latest thread is the most recently used", async () => {
     await saveThread(taskFile, { id: "old", agent: "claude", cwd: "/a" }, { home, now: new Date("2026-01-01") });
     await saveThread(taskFile, { id: "new", agent: "claude", cwd: "/a" }, { home, now: new Date("2026-02-01") });
-    expect((await latestThread(taskFile, home))?.id).toBe("new");
+    expect((await latestThread(taskFile, { home }))?.id).toBe("new");
     expect((await listThreads(taskFile, home)).map((t) => t.id)).toEqual(["new", "old"]);
+  });
+
+  test("the latest thread of a kind skips the others", async () => {
+    await saveThread(taskFile, { id: "plan", agent: "claude", cwd: "/a" }, { home, now: new Date("2026-01-01") });
+    await saveThread(taskFile, { id: "build", agent: "claude", kind: "build", cwd: "/wt" }, { home, now: new Date("2026-02-01") });
+    expect((await latestThread(taskFile, { home }))?.id).toBe("build");
+    expect((await latestThread(taskFile, { kind: "plan", home }))?.id).toBe("plan");
+    expect((await latestThread(taskFile, { kind: "build", home }))?.kind).toBe("build");
+    expect(await latestThread(taskFile, { kind: "merge", home })).toBeNull();
+  });
+
+  test("a thread saved before kinds existed is a planning thread", async () => {
+    const threadsDir = taskThreadsDir(taskFile, home);
+    await mkdir(threadsDir, { recursive: true });
+    await writeFile(join(threadsDir, "old.json"), JSON.stringify({ id: "old", agent: "claude", cwd: "/a" }));
+    expect((await latestThread(taskFile, { kind: "plan", home }))?.id).toBe("old");
   });
 
   test("a new session id replaces the thread it continues", async () => {

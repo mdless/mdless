@@ -34,6 +34,7 @@ import icon from "../../resources/icon.png?asset";
 import {
   deleteAgentLog,
   getPlanningSnapshot,
+  interruptAllRuns,
   onPlanningChange,
   readAgentLog,
   readPrDetails,
@@ -266,6 +267,37 @@ ipcMain.handle("mdless:mergeTask", async (_event, file: string) => {
     mergedBranch: data.branch || null,
   });
 });
+// Restarts the agent of a task left in Build or Shipping with no agent running,
+// eg after the app restarted. It continues the same Claude session when it can.
+ipcMain.handle("mdless:resumeTask", async (_event, file: string) => {
+  const safe = assertInsideHome(file);
+  if (getPlanningSnapshot()[safe]?.status === "running") throw new Error("An agent is already working on this task.");
+  const { data } = parseFrontMatter(await readFile(safe, "utf8"));
+  const projectSlug = basename(dirname(dirname(safe)));
+  const target = await resolveProjectPath(projectSlug);
+  if (data.status === "build") {
+    void runBuilder({
+      taskFile: safe,
+      projectSlug,
+      projectPath: target.path,
+      taskSlug: basename(safe, ".md"),
+      isNoProject: target.isNoProject,
+      resume: true,
+    });
+  } else if (data.status === "shipping") {
+    if (!data.pr) throw new Error("This task has no pull request to merge.");
+    void runMerger({
+      taskFile: safe,
+      projectPath: target.path,
+      prUrl: data.pr,
+      worktreePath: data.worktree || null,
+      mergedBranch: data.branch || null,
+      resume: true,
+    });
+  } else {
+    throw new Error("Only tasks in Build or Shipping can resume.");
+  }
+});
 ipcMain.handle("mdless:readAgentLog", (_event, file: string) => readAgentLog(assertInsideHome(file)));
 ipcMain.handle("mdless:readPr", (_event, url: string) => readPrDetails(url));
 ipcMain.handle("mdless:openExternal", async (_event, url: string) => {
@@ -302,6 +334,10 @@ app.whenReady().then(async () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 });
+
+// Agents run as children of the app, so they cannot outlive it. Stop them and
+// say why in their log. The task keeps its status and shows Resume next time.
+app.on("before-quit", () => interruptAllRuns("Interrupted: the app was closed"));
 
 app.on("window-all-closed", () => {
   watcher?.close();

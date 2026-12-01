@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import type { AgentLogEntry, Task, PlanningStatus, Project } from "../../shared/api";
-import { NO_PROJECT_SLUG, STATUSES, STATUS_LABELS, age, formatSourceLabel, projectColor, type Status } from "./format";
+import {
+  NO_PROJECT_SLUG,
+  STATUSES,
+  STATUS_LABELS,
+  age,
+  formatSourceLabel,
+  isAgentStopped,
+  projectColor,
+  type Status,
+} from "./format";
 import { Chevron, ProgressRing, SpinnerIcon, StatusIcon } from "./icons";
 import { DeleteTaskDialog } from "./DeleteTaskDialog";
 import { CommentDialog } from "./CommentDialog";
@@ -66,9 +75,12 @@ export function TaskView({ task, project, slugs, planningState, isRenaming = fal
   const isBuilding = isRunning && planningState.kind === "build";
   const isMerging = isRunning && planningState.kind === "merge";
   const isError = planningState?.status === "error";
+  const isStopped = isAgentStopped(task, planningState);
+  // A stopped merge goes back to Review, where its PR waits. A stopped build goes back to Plan.
+  const stoppedBackTo: Status = task.status === "shipping" ? "review" : "plan";
   const canPlan = task.status === "backlog" && !isRunning;
   const canLaunch = task.status === "plan" && task.stepsTotal > 0 && !isRunning;
-  const canMerge = (task.status === "review" || task.status === "shipping") && Boolean(task.pr) && !isRunning;
+  const canMerge = (task.status === "review" || task.status === "shipping") && Boolean(task.pr) && !isRunning && !isStopped;
   // Comments go to the agent that wrote the plan, so only while planning and idle.
   const canComment = task.status === "plan" && !isRunning;
   const isRevising = Boolean(planningState?.revising);
@@ -208,6 +220,32 @@ export function TaskView({ task, project, slugs, planningState, isRenaming = fal
               Retry
             </button>
           )}
+        </div>
+      )}
+
+      {isStopped && (
+        <div className="plan-banner plan-banner-err" role="alert">
+          <span>
+            <b>The agent stopped.</b>{" "}
+            {task.status === "shipping" ? "The merge did not finish." : "The build did not finish."} Resume it where it
+            stopped, or go back to {STATUS_LABELS[stoppedBackTo]}.
+          </span>
+          <span className="plan-banner-actions">
+            <button
+              className="btn"
+              onClick={() => void handleStatusChange(stoppedBackTo)}
+              title={`Move this task back to ${STATUS_LABELS[stoppedBackTo]}`}
+            >
+              Back to {STATUS_LABELS[stoppedBackTo]}
+            </button>
+            <button
+              className="btn btn-dark"
+              onClick={() => void window.mdless.resumeTask(task.file)}
+              title="Continue the same agent session where it stopped"
+            >
+              Resume
+            </button>
+          </span>
         </div>
       )}
 

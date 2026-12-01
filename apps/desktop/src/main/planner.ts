@@ -16,6 +16,7 @@ import {
   worktreesDir,
 } from "@mdless/core";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { appendFileSync, mkdirSync } from "node:fs";
 import { access, appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -62,6 +63,26 @@ function checkStopped(control: RunControl) {
 
 function endControl(taskFile: string, control: RunControl) {
   if (controls.get(taskFile) === control) controls.delete(taskFile);
+}
+
+// Stops every agent still running, eg when the app quits, and notes why in the
+// log of each task. Sync, so it finishes before the process exits. The task
+// keeps its status, so the app shows it as stopped on the next start.
+export function interruptAllRuns(reason: string): void {
+  for (const [taskFile, control] of controls) {
+    control.stopped = true;
+    control.child?.kill("SIGTERM");
+    try {
+      const file = logFileFor(taskFile);
+      mkdirSync(dirname(file), { recursive: true });
+      appendFileSync(file, JSON.stringify({ at: Date.now(), kind: "error", text: reason } satisfies AgentLogEntry) + "\n", "utf8");
+    } catch {
+      // The log is best effort.
+    }
+  }
+  controls.clear();
+  runs.clear();
+  emit();
 }
 
 // Stops the agent working on a task, if any, and clears its status.
@@ -167,6 +188,8 @@ function summarizeTool(name: string, input: Record<string, unknown> | undefined,
   return pickPhrase(GENERAL_PHRASES, step);
 }
 
+type StreamResult = { text: string; allText: string; sessionId: string | null };
+
 function runClaudeStream(params: {
   cwd: string;
   args: string[];
@@ -175,8 +198,11 @@ function runClaudeStream(params: {
   startedAt: number;
   writingDetail: string;
   control: RunControl;
-}): Promise<{ text: string; allText: string; sessionId: string | null }> {
-  const { cwd, args, taskFile, kind, startedAt, writingDetail, control } = params;
+  // Called as soon as the agent tells its session id, so it is saved even if
+  // the app stops before the end.
+  onSession?: (sessionId: string) => void;
+}): Promise<StreamResult> {
+  const { cwd, args, taskFile, kind, startedAt, writingDetail, control, onSession } = params;
   return new Promise((resolvePromise, rejectPromise) => {
     const child = spawn(claudeCommand(), args, {
       cwd,
@@ -202,7 +228,10 @@ function runClaudeStream(params: {
       } catch {
         return;
       }
-      if (typeof evt.session_id === "string" && evt.session_id) sessionId = evt.session_id;
+      if (typeof evt.session_id === "string" && evt.session_id && evt.session_id !== sessionId) {
+        sessionId = evt.session_id;
+        onSession?.(sessionId);
+      }
       if (evt.type === "assistant" && Array.isArray(evt.message?.content)) {
         const texts: string[] = [];
         for (const block of evt.message.content) {
@@ -457,7 +486,7 @@ export async function runPlanner(params: {
     const merged = mergeGeneratedPlan(latestRaw, text);
     await writeFile(taskFile, merged, "utf8");
     // Keep the session, so comments on the plan can resume it with its context.
-    if (sessionId) await saveThread(taskFile, { id: sessionId, agent: "claude", cwd: projectPath }).catch(() => {});
+    if (sessionId) await saveThread(taskFile, { id: sessionId, agent: "claude", kind: "plan", cwd: projectPath }).catch(() => {});
     await appendLog(taskFile, { at: Date.now(), kind: "status", text: "Plan ready" });
     runs.delete(taskFile);
     emit();
@@ -572,24 +601,19 @@ export async function runReviser(params: {
 
   try {
     const { body } = parseFrontMatter(await readFile(taskFile, "utf8"));
-    const thread = await latestThread(taskFile);
-    let result: Awaited<ReturnType<typeof runClaudeStream>> | null = null;
+    const thread = await latestThread(taskFile, { kind: "plan" });
+    let result: StreamResult | null = null;
     let cwd = projectPath;
 
     if (thread) {
-      const reachable = await access(thread.cwd).then(
-        () => true,
-        () => false,
-      );
-      if (reachable) {
+      if (await exists(thread.cwd)) {
         try {
           const prompt = buildRevisionPrompt({ body, comment, resumed: true, projectPath, isNoProject });
           result = await stream(thread.cwd, streamArgs(prompt, thread.id));
           cwd = thread.cwd;
         } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
           // Only a lost session starts over. Other errors keep the thread.
-          if (control.stopped || !/No conversation found/i.test(message)) throw err;
+          if (control.stopped || !isLostSession(err)) throw err;
           await appendLog(taskFile, {
             at: Date.now(),
             kind: "status",
@@ -612,7 +636,7 @@ export async function runReviser(params: {
     const latestRaw = await readFile(taskFile, "utf8");
     await writeFile(taskFile, mergeGeneratedPlan(latestRaw, result.text), "utf8");
     if (result.sessionId) {
-      await saveThread(taskFile, { id: result.sessionId, agent: "claude", cwd }, { previousId: thread?.id }).catch(() => {});
+      await saveThread(taskFile, { id: result.sessionId, agent: "claude", kind: "plan", cwd }, { previousId: thread?.id }).catch(() => {});
     }
     await appendLog(taskFile, { at: Date.now(), kind: "status", text: "Plan revised" });
     runs.delete(taskFile);
@@ -626,6 +650,69 @@ export async function runReviser(params: {
   } finally {
     endControl(taskFile, control);
   }
+}
+
+function exists(path: string): Promise<boolean> {
+  return access(path).then(
+    () => true,
+    () => false,
+  );
+}
+
+// Claude answers this when it cannot find the session to resume.
+function isLostSession(err: unknown): boolean {
+  return /No conversation found/i.test(err instanceof Error ? err.message : String(err));
+}
+
+// Runs a build or merge agent and saves its session as a thread of the task
+// as soon as it starts. With `resumePrompt`, it first continues the latest
+// thread of that kind. With no thread, or one Claude cannot find, it starts a
+// new session with `prompt`.
+async function runAgentSession(params: {
+  taskFile: string;
+  kind: "build" | "merge";
+  cwd: string;
+  prompt: string;
+  resumePrompt?: string;
+  startedAt: number;
+  writingDetail: string;
+  control: RunControl;
+}): Promise<StreamResult> {
+  const { taskFile, kind, cwd, prompt, resumePrompt, startedAt, writingDetail, control } = params;
+  const args = (text: string, resumeId?: string) => [
+    "-p",
+    text,
+    ...(resumeId ? ["--resume", resumeId] : []),
+    "--dangerously-skip-permissions",
+    "--verbose",
+    "--output-format",
+    "stream-json",
+  ];
+  const stream = (dir: string, streamArgs: string[], previousId?: string) =>
+    runClaudeStream({
+      cwd: dir,
+      args: streamArgs,
+      taskFile,
+      kind,
+      startedAt,
+      writingDetail,
+      control,
+      onSession: (id) => void saveThread(taskFile, { id, agent: "claude", kind, cwd: dir }, { previousId }).catch(() => {}),
+    });
+
+  if (resumePrompt) {
+    const thread = await latestThread(taskFile, { kind });
+    if (thread && (await exists(thread.cwd))) {
+      try {
+        return await stream(thread.cwd, args(resumePrompt, thread.id), thread.id);
+      } catch (err) {
+        if (control.stopped || !isLostSession(err)) throw err;
+      }
+    }
+    checkStopped(control);
+    await appendLog(taskFile, { at: Date.now(), kind: "status", text: "No session to resume, starting over" });
+  }
+  return stream(cwd, args(prompt));
 }
 
 async function git(cwd: string, args: string[]): Promise<string> {
@@ -739,6 +826,17 @@ ${imagesSection}
 ${planContent}`;
 }
 
+function buildResumePrompt(params: { taskFile: string; branch: string | null; isNoProject: boolean }): string {
+  const { taskFile, branch, isNoProject } = params;
+  const finish = isNoProject
+    ? `Finish the remaining steps, verify your results, and check them off in ${taskFile}.`
+    : `Finish the remaining steps, check them off in ${taskFile}, run the checks, commit and push \`${branch}\`, and open the Pull Request with its evidence, as asked before (or update it if it is already open). Do NOT merge it. End your final message with the PR URL.`;
+  return `mdless stopped you in the middle of this task (the app was closed or restarted). Continue from where you stopped.
+- Never stop to ask questions or wait for approval.
+- Look at the plan in ${taskFile}${isNoProject ? "" : " and at the worktree (`git status`, `git log`)"} to see what is already done.
+- ${finish}`;
+}
+
 export type PrDetails = {
   title: string;
   body: string;
@@ -784,15 +882,17 @@ export async function runBuilder(params: {
   projectPath: string;
   taskSlug: string;
   isNoProject?: boolean;
+  // Continue the last build session, eg after the app restarted mid-build.
+  resume?: boolean;
 }): Promise<void> {
-  const { taskFile, projectSlug, projectPath, taskSlug, isNoProject = false } = params;
+  const { taskFile, projectSlug, projectPath, taskSlug, isNoProject = false, resume = false } = params;
   if (runs.get(taskFile)?.status === "running") return;
   const control = startControl(taskFile);
   const startedAt = Date.now();
   await appendLog(taskFile, {
     at: startedAt,
     kind: "status",
-    text: "Getting things ready…",
+    text: resume ? "Resuming the build…" : "Getting things ready…",
   });
   runs.set(taskFile, {
     kind: "build",
@@ -842,11 +942,12 @@ export async function runBuilder(params: {
       isNoProject,
     });
 
-    const { allText } = await runClaudeStream({
-      cwd,
-      args: ["-p", prompt, "--dangerously-skip-permissions", "--verbose", "--output-format", "stream-json"],
+    const { allText } = await runAgentSession({
       taskFile,
       kind: "build",
+      cwd,
+      prompt,
+      resumePrompt: resume ? buildResumePrompt({ taskFile, branch, isNoProject }) : undefined,
       startedAt,
       writingDetail: "Bringing it to life…",
       control,
@@ -929,8 +1030,10 @@ export async function runMerger(params: {
   prUrl: string;
   worktreePath: string | null;
   mergedBranch?: string | null;
+  // Continue the last merge session, eg after the app restarted mid-merge.
+  resume?: boolean;
 }): Promise<void> {
-  const { taskFile, projectPath, prUrl, worktreePath, mergedBranch = null } = params;
+  const { taskFile, projectPath, prUrl, worktreePath, mergedBranch = null, resume = false } = params;
   if (runs.get(taskFile)?.status === "running") return;
   const control = startControl(taskFile);
   const startedAt = Date.now();
@@ -976,11 +1079,13 @@ The builder approved this task and clicked Merge. Your job is to get Pull Reques
 - Wait for required checks if they are still running, then merge with \`gh pr merge ${prUrl} --squash --delete-branch\` (fall back to \`--merge\` if squash merge is disabled).
 - Verify the PR state is \`MERGED\` before finishing.`;
 
-      await runClaudeStream({
-        cwd,
-        args: ["-p", prompt, "--dangerously-skip-permissions", "--verbose", "--output-format", "stream-json"],
+      const resumePrompt = `mdless stopped you in the middle of merging Pull Request ${prUrl} (the app was closed or restarted). Continue from where you stopped: check its state and CI checks, fix what is left, merge it, and verify it is \`MERGED\`. Never stop to ask questions.`;
+      await runAgentSession({
         taskFile,
         kind: "merge",
+        cwd,
+        prompt,
+        resumePrompt: resume ? resumePrompt : undefined,
         startedAt,
         writingDetail: "Shipping it…",
         control,

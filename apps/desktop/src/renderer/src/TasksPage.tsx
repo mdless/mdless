@@ -9,6 +9,7 @@ import {
   age,
   enabledProjectSources,
   formatSourceLabel,
+  isAgentStopped,
   projectColor,
   type Status,
 } from "./format";
@@ -258,9 +259,10 @@ function TaskRow({
   const isBuilding = isRunning && planningState.kind === "build";
   const isMerging = isRunning && planningState.kind === "merge";
   const isError = planningState?.status === "error";
+  const isStopped = isAgentStopped(task, planningState);
   const canPlan = task.status === "backlog" && !isRunning;
   const canLaunch = task.status === "plan" && task.stepsTotal > 0 && !isRunning;
-  const canMerge = (task.status === "review" || task.status === "shipping") && Boolean(task.pr) && !isRunning;
+  const canMerge = (task.status === "review" || task.status === "shipping") && Boolean(task.pr) && !isRunning && !isStopped;
   const spinnerColor = isMerging ? "#0070f3" : isBuilding ? "#d97706" : "#7c3aed";
   const showRenamingPill = isRenaming && !(isRunning && planningState?.detail === "Picking a title…");
   const sourceLabel = formatSourceLabel(task);
@@ -314,6 +316,11 @@ function TaskRow({
         {isError && (
           <span className="pill pill-error" title={planningState.detail}>
             {planningState.kind === "merge" ? "Merge failed" : planningState.kind === "build" ? "Build failed" : "Plan failed"}
+          </span>
+        )}
+        {isStopped && (
+          <span className="pill pill-error" title="No agent is running. Open the task to resume it.">
+            Agent stopped
           </span>
         )}
         {task.pr && (
@@ -388,7 +395,19 @@ function TaskRow({
             Merge
           </button>
         )}
-        {!isRunning && !canPlan && !canLaunch && !canMerge && task.source === "manual" && (
+        {isStopped && (
+          <button
+            className="btn-launch"
+            onClick={(e) => {
+              e.stopPropagation();
+              void window.mdless.resumeTask(task.file);
+            }}
+            title="Continue the same agent session where it stopped"
+          >
+            Resume
+          </button>
+        )}
+        {!isRunning && !isStopped && !canPlan && !canLaunch && !canMerge && task.source === "manual" && (
           <span className="pill">{task.source}</span>
         )}
         <span className="age">{age(task.updatedAt)}</span>

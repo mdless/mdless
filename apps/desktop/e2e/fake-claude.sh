@@ -32,6 +32,12 @@ JSON
 JSON
     exit 0
     ;;
+  # A build that never ends, until the app stops it. The plan of the task asks
+  # for it with SLOW_BUILD.
+  *"SLOW_BUILD"*)
+    echo '{"type":"system","subtype":"init","session_id":"slow","tools":[]}'
+    exec sleep 60
+    ;;
 esac
 
 # The planner and builder calls read a stream of JSON events.

@@ -15,6 +15,12 @@ export const NO_PROJECT: Project = {
 export const STATUSES = ["backlog", "plan", "build", "review", "shipping", "done"] as const;
 export type Status = (typeof STATUSES)[number];
 
+// A task in Build or Shipping with no agent running in this app, eg after the
+// app restarted in the middle of a build. A failed run has its own status.
+export function isAgentStopped(task: Pick<Task, "status">, planningState: { status: string } | null | undefined): boolean {
+  return (task.status === "build" || task.status === "shipping") && !planningState;
+}
+
 export const STATUS_LABELS: Record<Status, string> = {
   backlog: "Backlog",
   plan: "Plan",

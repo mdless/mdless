@@ -4,12 +4,21 @@ import { mdlessHome } from "./home.ts";
 
 export type ThreadAgent = "claude";
 
+// What the agent of a thread does: write the plan, build the task, or merge its PR.
+export type ThreadKind = "plan" | "build" | "merge";
+
+export function isThreadKind(kind: unknown): kind is ThreadKind {
+  return kind === "plan" || kind === "build" || kind === "merge";
+}
+
 // One agent conversation about a task, eg the Claude session that wrote its
 // plan. Resuming it gives the agent the context it had.
 export type Thread = {
   // The session id of the agent, eg the Claude session id.
   id: string;
   agent: ThreadAgent;
+  // Files written before threads had a kind are planning threads.
+  kind: ThreadKind;
   // The folder the session ran in. `claude --resume` only finds a session
   // from the same folder.
   cwd: string;
@@ -17,7 +26,8 @@ export type Thread = {
   updatedAt: string;
 };
 
-export type ThreadInput = { id: string; agent: ThreadAgent; cwd: string };
+// `kind` defaults to "plan".
+export type ThreadInput = { id: string; agent: ThreadAgent; kind?: ThreadKind; cwd: string };
 
 export function threadsDir(home = mdlessHome()): string {
   return join(home, "threads");
@@ -50,7 +60,8 @@ async function readThread(file: string): Promise<Thread | null> {
     if (!isThreadId(data?.id) || data.agent !== "claude" || typeof data.cwd !== "string") return null;
     const createdAt = typeof data.createdAt === "string" ? data.createdAt : new Date(0).toISOString();
     const updatedAt = typeof data.updatedAt === "string" ? data.updatedAt : createdAt;
-    return { id: data.id, agent: data.agent, cwd: data.cwd, createdAt, updatedAt };
+    const kind: ThreadKind = isThreadKind(data.kind) ? data.kind : "plan";
+    return { id: data.id, agent: data.agent, kind, cwd: data.cwd, createdAt, updatedAt };
   } catch {
     return null;
   }
@@ -75,8 +86,13 @@ export async function listThreads(taskFile: string, home = mdlessHome()): Promis
   return threads.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-export async function latestThread(taskFile: string, home = mdlessHome()): Promise<Thread | null> {
-  return (await listThreads(taskFile, home))[0] ?? null;
+// The most recently used thread of a task, of one kind if given.
+export async function latestThread(
+  taskFile: string,
+  options: { kind?: ThreadKind; home?: string } = {},
+): Promise<Thread | null> {
+  const threads = await listThreads(taskFile, options.home ?? mdlessHome());
+  return threads.find((t) => !options.kind || t.kind === options.kind) ?? null;
 }
 
 // Creates or updates a thread. Pass `previousId` when the agent continued an
@@ -97,6 +113,7 @@ export async function saveThread(
   const thread: Thread = {
     id: input.id,
     agent: input.agent,
+    kind: input.kind ?? "plan",
     cwd: input.cwd,
     createdAt: existing?.createdAt ?? previous?.createdAt ?? now,
     updatedAt: now,

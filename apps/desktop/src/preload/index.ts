@@ -18,6 +18,7 @@ const api: MdlessApi = {
   commentOnTask: (file, comment) => ipcRenderer.invoke("mdless:commentOnTask", file, comment),
   regenerateTitle: (file) => ipcRenderer.invoke("mdless:regenerateTitle", file),
   launchBuild: (file) => ipcRenderer.invoke("mdless:launchBuild", file),
+  resumeTask: (file) => ipcRenderer.invoke("mdless:resumeTask", file),
   mergeTask: (file) => ipcRenderer.invoke("mdless:mergeTask", file),
   readAgentLog: (file) => ipcRenderer.invoke("mdless:readAgentLog", file),
   readPr: (url) => ipcRenderer.invoke("mdless:readPr", url),
