@@ -13,7 +13,7 @@ import {
   type Status,
 } from "./format";
 import { DeleteTaskDialog } from "./DeleteTaskDialog";
-import { ProgressRing, SpinnerIcon, StatusIcon, SyncIcon } from "./icons";
+import { Chevron, ProgressRing, SpinnerIcon, StatusIcon, SyncIcon } from "./icons";
 
 type Props = {
   projects: Project[];
@@ -154,7 +154,7 @@ export function TasksPage({
             return (
               <section key={status}>
                 <button className="group-h" onClick={() => toggle(status)}>
-                  <span className="chev">{isCollapsed ? "▸" : "▾"}</span>
+                  <Chevron open={!isCollapsed} />
                   <StatusIcon status={status} />
                   {STATUS_LABELS[status]} <span className="n">{group.length}</span>
                   {STATUS_HINTS[status] && <span className="hint">{STATUS_HINTS[status]}</span>}

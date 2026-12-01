@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { AgentLogEntry, Task, PlanningStatus, Project } from "../../shared/api";
 import { NO_PROJECT_SLUG, STATUSES, STATUS_LABELS, age, formatSourceLabel, projectColor, type Status } from "./format";
-import { ProgressRing, SpinnerIcon, StatusIcon } from "./icons";
+import { Chevron, ProgressRing, SpinnerIcon, StatusIcon } from "./icons";
 import { DeleteTaskDialog } from "./DeleteTaskDialog";
 import { CommentDialog } from "./CommentDialog";
 import { MarkdownDoc, type CommentTarget } from "./MarkdownDoc";
@@ -290,7 +290,7 @@ export function TaskView({ task, project, slugs, planningState, isRenaming = fal
           {log.length > 0 && (
             <section className="activity-drawer">
               <button className="activity-toggle" onClick={() => setLogOpen((v) => !v)}>
-                <span className="chev">{logOpen ? "▾" : "▸"}</span>
+                <Chevron open={logOpen} />
                 <span>Agent activity</span>
                 <span className="activity-count">{log.length}</span>
                 {isRunning && <span className="activity-live">live</span>}

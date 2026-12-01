@@ -137,3 +137,13 @@ export function SyncIcon({ spinning = false }: { spinning?: boolean }) {
     </svg>
   );
 }
+
+// The caret of a section that opens and closes, in the style of Linear: a
+// small solid triangle that points right when closed and down when open.
+export function Chevron({ open }: { open: boolean }) {
+  return (
+    <svg className={`chev${open ? " open" : ""}`} viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M6 4.5v7a.5.5 0 0 0 .82.38l4.2-3.5a.5.5 0 0 0 0-.76l-4.2-3.5A.5.5 0 0 0 6 4.5Z" fill="currentColor" />
+    </svg>
+  );
+}
