@@ -17,7 +17,6 @@ export type Thread = {
   // The session id of the agent, eg the Claude session id.
   id: string;
   agent: ThreadAgent;
-  // Files written before threads had a kind are planning threads.
   kind: ThreadKind;
   // The folder the session ran in. `claude --resume` only finds a session
   // from the same folder.
@@ -26,8 +25,7 @@ export type Thread = {
   updatedAt: string;
 };
 
-// `kind` defaults to "plan".
-export type ThreadInput = { id: string; agent: ThreadAgent; kind?: ThreadKind; cwd: string };
+export type ThreadInput = { id: string; agent: ThreadAgent; kind: ThreadKind; cwd: string };
 
 export function threadsDir(home = mdlessHome()): string {
   return join(home, "threads");
@@ -57,11 +55,12 @@ function threadFile(taskFile: string, id: string, home: string): string {
 async function readThread(file: string): Promise<Thread | null> {
   try {
     const data = JSON.parse(await readFile(file, "utf8"));
-    if (!isThreadId(data?.id) || data.agent !== "claude" || typeof data.cwd !== "string") return null;
+    if (!isThreadId(data?.id) || data.agent !== "claude" || !isThreadKind(data.kind) || typeof data.cwd !== "string") {
+      return null;
+    }
     const createdAt = typeof data.createdAt === "string" ? data.createdAt : new Date(0).toISOString();
     const updatedAt = typeof data.updatedAt === "string" ? data.updatedAt : createdAt;
-    const kind: ThreadKind = isThreadKind(data.kind) ? data.kind : "plan";
-    return { id: data.id, agent: data.agent, kind, cwd: data.cwd, createdAt, updatedAt };
+    return { id: data.id, agent: data.agent, kind: data.kind, cwd: data.cwd, createdAt, updatedAt };
   } catch {
     return null;
   }
@@ -113,7 +112,7 @@ export async function saveThread(
   const thread: Thread = {
     id: input.id,
     agent: input.agent,
-    kind: input.kind ?? "plan",
+    kind: input.kind,
     cwd: input.cwd,
     createdAt: existing?.createdAt ?? previous?.createdAt ?? now,
     updatedAt: now,
