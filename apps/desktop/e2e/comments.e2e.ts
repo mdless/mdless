@@ -51,8 +51,8 @@ test("comments on a plan line and the agent revises it in the same session", asy
   await expect(window.locator(".plan-meta")).toContainText("0/4 steps");
   const calls = await sandbox.claudeCalls();
   expect(calls).toHaveLength(3);
-  expect(calls[2]).toContain("--resume e2e");
-  expect(calls[2]).toContain("--tools Read,Glob,Grep");
+  expect(calls[2]).toContain("--resume=e2e");
+  expect(calls[2]).toContain("--tools=Read,Glob,Grep");
   expect(calls[2]).toMatch(/Comment on line \d+ of the plan/);
   expect(calls[2]).toContain("> - [ ] Add a dark palette");
   expect(calls[2]).toContain("Also follow the system setting");
@@ -119,7 +119,7 @@ test("a session Claude cannot find is replaced by a new one", async ({ sandbox, 
   await expect(window.getByText("Add a dark palette", { exact: true })).toBeVisible();
   const calls = await sandbox.claudeCalls();
   expect(calls).toHaveLength(2);
-  expect(calls[0]).toContain("--resume missing");
+  expect(calls[0]).toContain("--resume=missing");
   expect(calls[1]).not.toContain("--resume");
 
   // The new session replaces the lost one and keeps when the thread started.

@@ -15,7 +15,8 @@ import {
   updatePlanTitle,
   worktreesDir,
 } from "@mdless/core";
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { query, type Options, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { execFile } from "node:child_process";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { access, appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -55,15 +56,20 @@ type Listener = (snapshot: Record<string, AgentRunStatus>) => void;
 const runs = new Map<string, AgentRunStatus>();
 const listeners = new Set<Listener>();
 
-// One per active run. Lets stopRun kill the agent and tells the run to stop
-// writing to the task file, the log and the status.
-type RunControl = { child: ChildProcess | null; stopped: boolean };
+// One per active run. Lets stopRun kill the agent, lets sendToRun add a
+// message to its session, and tells the run to stop writing to the task file,
+// the log and the status.
+type RunControl = {
+  abort: AbortController | null;
+  send: ((text: string) => boolean) | null;
+  stopped: boolean;
+};
 const controls = new Map<string, RunControl>();
 
 class RunStopped extends Error {}
 
 function startControl(taskFile: string): RunControl {
-  const control: RunControl = { child: null, stopped: false };
+  const control: RunControl = { abort: null, send: null, stopped: false };
   controls.set(taskFile, control);
   return control;
 }
@@ -82,7 +88,7 @@ function endControl(taskFile: string, control: RunControl) {
 export function interruptAllRuns(reason: string): void {
   for (const [taskFile, control] of controls) {
     control.stopped = true;
-    control.child?.kill("SIGTERM");
+    control.abort?.abort();
     try {
       const file = logFileFor(taskFile);
       mkdirSync(dirname(file), { recursive: true });
@@ -101,10 +107,18 @@ export function stopRun(taskFile: string): void {
   const control = controls.get(taskFile);
   if (control) {
     control.stopped = true;
-    control.child?.kill("SIGTERM");
+    control.abort?.abort();
     controls.delete(taskFile);
   }
   if (runs.delete(taskFile) || control) emit();
+}
+
+// Sends one more user message to the agent working on a task, while its
+// session is alive. Returns false when no agent is listening.
+export function sendToRun(taskFile: string, text: string): boolean {
+  const control = controls.get(taskFile);
+  if (!control?.send || control.stopped || !text.trim()) return false;
+  return control.send(text);
 }
 
 export async function deleteAgentLog(taskFile: string): Promise<void> {
@@ -213,9 +227,57 @@ function summarizeTool(name: string, input: Record<string, unknown> | undefined,
 
 type StreamResult = { text: string; allText: string; sessionId: string | null };
 
+function userMessage(text: string): SDKUserMessage {
+  return { type: "user", message: { role: "user", content: text }, parent_tool_use_id: null };
+}
+
+// The user messages of a run: the first prompt, then what sendToRun adds. The
+// Agent SDK reads it as streaming input, so the session stays open until close().
+class MessageQueue implements AsyncIterable<SDKUserMessage> {
+  private items: SDKUserMessage[] = [];
+  private wake: (() => void) | null = null;
+  closed = false;
+
+  push(text: string): boolean {
+    if (this.closed) return false;
+    this.items.push(userMessage(text));
+    this.wake?.();
+    return true;
+  }
+
+  close() {
+    this.closed = true;
+    this.wake?.();
+  }
+
+  async *[Symbol.asyncIterator](): AsyncIterator<SDKUserMessage> {
+    while (true) {
+      const next = this.items.shift();
+      if (next) {
+        yield next;
+        continue;
+      }
+      if (this.closed) return;
+      await new Promise<void>((resolve) => (this.wake = resolve));
+      this.wake = null;
+    }
+  }
+}
+
+// After a turn that got a message from sendToRun, how long to wait for the
+// agent to start its next turn before the run ends.
+const NEXT_TURN_GRACE_MS = 5_000;
+
+// Runs Claude Code through the Agent SDK, with streaming input: the session
+// stays open while the agent works, so sendToRun can add messages to it. The
+// run ends at the first result that no new message follows.
 function runClaudeStream(params: {
   cwd: string;
-  args: string[];
+  prompt: string;
+  // The only tools the agent may use. All of them when left out.
+  tools?: string[];
+  // A session to resume.
+  resume?: string;
   taskFile: string;
   kind: "plan" | "build" | "merge";
   startedAt: number;
@@ -225,16 +287,8 @@ function runClaudeStream(params: {
   // the app stops before the end.
   onSession?: (sessionId: string) => void;
 }): Promise<StreamResult> {
-  const { cwd, args, taskFile, kind, startedAt, writingDetail, control, onSession } = params;
-  return new Promise((resolvePromise, rejectPromise) => {
-    const child = spawn(claudeCommand(), args, {
-      cwd,
-      env: buildEnv(),
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    control.child = child;
-
-    let buf = "";
+  const { cwd, prompt, tools, resume, taskFile, kind, startedAt, writingDetail, control, onSession } = params;
+  return (async () => {
     let stderr = "";
     let resultText = "";
     let lastAssistantText = "";
@@ -243,14 +297,24 @@ function runClaudeStream(params: {
     let resultError = "";
     const textChunks: string[] = [];
 
-    const handleLine = (line: string) => {
-      if (control.stopped || !line.trim()) return;
-      let evt: Record<string, any>;
-      try {
-        evt = JSON.parse(line);
-      } catch {
-        return;
-      }
+    const input = new MessageQueue();
+    let sentThisTurn = false;
+    let graceTimer: ReturnType<typeof setTimeout> | null = null;
+    const clearGrace = () => {
+      if (graceTimer) clearTimeout(graceTimer);
+      graceTimer = null;
+    };
+    input.push(prompt);
+    control.abort = new AbortController();
+    control.send = (text) => {
+      if (!input.push(text)) return false;
+      sentThisTurn = true;
+      clearGrace();
+      return true;
+    };
+
+    const handleEvent = (evt: Record<string, any>) => {
+      if (control.stopped) return;
       if (typeof evt.session_id === "string" && evt.session_id && evt.session_id !== sessionId) {
         sessionId = evt.session_id;
         onSession?.(sessionId);
@@ -312,39 +376,49 @@ function runClaudeStream(params: {
       }
     };
 
-    child.stdout.on("data", (chunk) => {
-      buf += chunk.toString();
-      let nl: number;
-      while ((nl = buf.indexOf("\n")) !== -1) {
-        const line = buf.slice(0, nl);
-        buf = buf.slice(nl + 1);
-        handleLine(line);
-      }
-    });
+    const options: Options = {
+      cwd,
+      env: buildEnv(),
+      pathToClaudeCodeExecutable: claudeCommand(),
+      abortController: control.abort,
+      // The same prompt and settings as `claude -p`.
+      systemPrompt: { type: "preset", preset: "claude_code" },
+      settingSources: ["user", "project", "local"],
+      permissionMode: "bypassPermissions",
+      allowDangerouslySkipPermissions: true,
+      ...(tools ? { tools } : {}),
+      ...(resume ? { resume } : {}),
+      stderr: (chunk) => {
+        stderr += chunk;
+      },
+    };
 
-    child.stderr.on("data", (chunk) => {
-      stderr += chunk.toString();
-    });
-
-    child.on("error", (err) => rejectPromise(new Error(`Failed to start claude: ${err.message}`)));
-    child.on("exit", (code) => {
-      if (buf.trim()) handleLine(buf);
-      control.child = null;
-      if (control.stopped) {
-        rejectPromise(new RunStopped("Run stopped"));
-        return;
+    try {
+      for await (const message of query({ prompt: input, options })) {
+        clearGrace();
+        handleEvent(message as Record<string, any>);
+        if (message.type !== "result") continue;
+        if (!sentThisTurn) input.close();
+        else {
+          sentThisTurn = false;
+          graceTimer = setTimeout(() => input.close(), NEXT_TURN_GRACE_MS);
+        }
       }
-      const text = resultText || lastAssistantText;
-      if (code !== 0) {
-        const detail = [stderr.trim(), resultError].filter(Boolean).join("\n");
-        rejectPromise(new Error(detail || `claude exited with code ${code}`));
-        return;
-      }
-      // An error the run does not fail on (eg too many turns): log it anyway.
-      if (resultError) void appendLog(taskFile, { at: Date.now(), kind: "error", text: resultError });
-      resolvePromise({ text, allText: textChunks.join("\n"), sessionId });
-    });
-  });
+    } catch (err) {
+      if (control.stopped) throw new RunStopped("Run stopped");
+      const detail = [stderr.trim(), resultError].filter(Boolean).join("\n");
+      throw new Error(detail || `Failed to run claude: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      clearGrace();
+      input.close();
+      control.send = null;
+      control.abort = null;
+    }
+    if (control.stopped) throw new RunStopped("Run stopped");
+    // An error the run does not fail on (eg too many turns): log it anyway.
+    if (resultError) void appendLog(taskFile, { at: Date.now(), kind: "error", text: resultError });
+    return { text: resultText || lastAssistantText, allText: textChunks.join("\n"), sessionId };
+  })();
 }
 
 export async function generateShortTitle(userPrompt: string, imageAbsPaths: string[] = []): Promise<string | null> {
@@ -463,6 +537,9 @@ Output ONLY the Markdown plan body (no YAML front matter, no surrounding code fe
 - Keep it crisp, scannable, and directly executable by an engineer or coding agent.`;
 }
 
+// The planner and the reviser read the code but never change it.
+const READ_ONLY_TOOLS = ["Read", "Glob", "Grep"];
+
 export async function runPlanner(params: {
   taskFile: string;
   projectPath: string;
@@ -504,16 +581,8 @@ export async function runPlanner(params: {
 
     const { text, sessionId } = await runClaudeStream({
       cwd: projectPath,
-      args: [
-        "-p",
-        fullPrompt,
-        "--tools",
-        "Read,Glob,Grep",
-        "--dangerously-skip-permissions",
-        "--verbose",
-        "--output-format",
-        "stream-json",
-      ],
+      prompt: fullPrompt,
+      tools: READ_ONLY_TOOLS,
       taskFile,
       kind: "plan",
       startedAt,
@@ -619,21 +688,12 @@ export async function runReviser(params: {
     text: `Comment on “${plainLine(comment.line)}”: ${comment.comment.trim()}`,
   });
 
-  const streamArgs = (prompt: string, resumeId?: string) => [
-    "-p",
-    prompt,
-    ...(resumeId ? ["--resume", resumeId] : []),
-    "--tools",
-    "Read,Glob,Grep",
-    "--dangerously-skip-permissions",
-    "--verbose",
-    "--output-format",
-    "stream-json",
-  ];
-  const stream = (cwd: string, args: string[]) =>
+  const stream = (cwd: string, prompt: string, resume?: string) =>
     runClaudeStream({
       cwd,
-      args,
+      prompt,
+      tools: READ_ONLY_TOOLS,
+      resume,
       taskFile,
       kind: "plan",
       startedAt,
@@ -651,7 +711,7 @@ export async function runReviser(params: {
       if (await exists(thread.cwd)) {
         try {
           const prompt = buildRevisionPrompt({ body, comment, resumed: true, projectPath, isNoProject });
-          result = await stream(thread.cwd, streamArgs(prompt, thread.id));
+          result = await stream(thread.cwd, prompt, thread.id);
           cwd = thread.cwd;
         } catch (err) {
           // Only a lost session starts over. Other errors keep the thread.
@@ -670,7 +730,7 @@ export async function runReviser(params: {
       runs.set(taskFile, { kind: "plan", status: "running", detail: "Revising the plan…", startedAt, revising: true });
       emit();
       const prompt = buildRevisionPrompt({ body, comment, resumed: false, projectPath, isNoProject });
-      result = await stream(projectPath, streamArgs(prompt));
+      result = await stream(projectPath, prompt);
     }
     checkStopped(control);
 
@@ -721,32 +781,25 @@ async function runAgentSession(params: {
   control: RunControl;
 }): Promise<StreamResult> {
   const { taskFile, kind, cwd, prompt, resumePrompt, startedAt, writingDetail, control } = params;
-  const args = (text: string, resumeId?: string) => [
-    "-p",
-    text,
-    ...(resumeId ? ["--resume", resumeId] : []),
-    "--dangerously-skip-permissions",
-    "--verbose",
-    "--output-format",
-    "stream-json",
-  ];
-  const stream = (dir: string, streamArgs: string[], previousId?: string) =>
+  const stream = (dir: string, text: string, resume?: string) =>
     runClaudeStream({
       cwd: dir,
-      args: streamArgs,
+      prompt: text,
+      resume,
       taskFile,
       kind,
       startedAt,
       writingDetail,
       control,
-      onSession: (id) => void saveThread(taskFile, { id, agent: "claude", kind, cwd: dir }, { previousId }).catch(() => {}),
+      onSession: (id) =>
+        void saveThread(taskFile, { id, agent: "claude", kind, cwd: dir }, { previousId: resume }).catch(() => {}),
     });
 
   if (resumePrompt) {
     const thread = await latestThread(taskFile, { kind });
     if (thread && (await exists(thread.cwd))) {
       try {
-        return await stream(thread.cwd, args(resumePrompt, thread.id), thread.id);
+        return await stream(thread.cwd, resumePrompt, thread.id);
       } catch (err) {
         if (control.stopped || !isLostSession(err)) throw err;
       }
@@ -754,7 +807,7 @@ async function runAgentSession(params: {
     checkStopped(control);
     await appendLog(taskFile, { at: Date.now(), kind: "status", text: "No session to resume, starting over" });
   }
-  return stream(cwd, args(prompt));
+  return stream(cwd, prompt);
 }
 
 async function git(cwd: string, args: string[]): Promise<string> {

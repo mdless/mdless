@@ -57,13 +57,13 @@ test("a build stopped by a restart resumes in the same session", async ({ sandbo
   await window.getByRole("alert").getByRole("button", { name: "Resume" }).click();
   await expect.poll(async () => (await readFile(file, "utf8")).includes("status: review")).toBe(true);
   const calls = await sandbox.claudeCalls();
-  expect(calls.at(-1)).toContain("--resume slow");
+  expect(calls.at(-1)).toContain("--resume=slow");
   expect(calls.at(-1)).toContain("Continue from where you stopped");
   await expect(window.getByRole("alert")).toHaveCount(0);
 
-  // The new session id replaces the old one in the thread.
-  expect(await readdir(threadsDir(sandbox))).toEqual(["e2e.json"]);
-  expect(JSON.parse(await readFile(join(threadsDir(sandbox), "e2e.json"), "utf8"))).toMatchObject({
+  // The thread keeps the session.
+  expect(await readdir(threadsDir(sandbox))).toEqual(["slow.json"]);
+  expect(JSON.parse(await readFile(join(threadsDir(sandbox), "slow.json"), "utf8"))).toMatchObject({
     kind: "build",
     cwd: worktree,
   });
