@@ -35,7 +35,7 @@ The local file system is the source of truth. The app has no server and no datab
 - `~/.mdless/assets/<checksum>.<ext>`: generic content-addressed blob store (like Active Storage) referenced via `asset://<key>` from any entity.
 - `~/.mdless/worktrees/<project>/<task>`: isolated git worktrees created only when launching a build agent (never during planning).
 - `~/.mdless/runs/<project>/<task>.jsonl`: append-only agent activity log shown in a collapsed drawer inside the task view, as the agent's thread. Each line has `at`, `kind` (`status`, `text`, `tool`, `tool_result`, `error` or `comment`) and `text`. A `tool` line also has `id`, `tool` and `input` (what it works on); a `tool_result` line has the same `id`, the output (cut to 4 KB) as `text`, and `isError`. Older lines with only `kind` and `text` still show.
-- `~/.mdless/threads/<project>/<task>/<id>.json`: the agent threads of a task, one file each: `id` (the Claude session id), `agent` (`claude`), `cwd` (where the session ran; `claude --resume` only finds it from there), `createdAt`, `updatedAt`. The planner saves its session as a thread. A comment on a plan line resumes it with `claude -p --resume <id>`.
+- `~/.mdless/threads/<project>/<task>/<id>.json`: the agent threads of a task, one file each: `id` (the Claude session id), `agent` (`claude`), `cwd` (where the session ran; `claude --resume` only finds it from there), `createdAt`, `updatedAt`. The planner saves its session as a thread. A comment on a plan line resumes it (the `resume` option of the Agent SDK).
 - `~/.mdless/settings.json`: app-wide preferences, today only `theme` (`light` or `dark`). Missing or broken file means `{ "theme": "light" }`. The main process sets `nativeTheme.themeSource`, and `styles.css` follows `prefers-color-scheme`.
 - `MDLESS_HOME` replaces `~/.mdless`, for tests and demos.
 - `MDLESS_CLAUDE` replaces the `claude` command that agents run, for tests.
@@ -45,13 +45,15 @@ A task is the main entity. It is a Markdown file: the front matter holds the tas
 
 The window never reads files itself. It calls the main process through `window.mdless` (`src/preload/index.ts`, typed in `src/shared/api.ts`). Code that the CLI could use too goes in `packages/core`, with tests.
 
+The agents (plan, build, merge, revise) run Claude Code through the Agent SDK (`@anthropic-ai/claude-agent-sdk`), in `src/main/planner.ts`. Each run keeps its session open while the agent works, so `sendToRun` can add a message to it. The SDK runs the `claude` on your `PATH` (or `MDLESS_CLAUDE`), not its own bundled copy.
+
 ### End-to-end tests
 
 `bun run e2e` builds the app and runs the tests in `apps/desktop/e2e/` with Playwright. Each test starts the real app in Electron and uses it like a user.
 
 - Tests run headless: the window stays hidden and never takes focus, so you can keep working.
 - Each test gets its own temp folder: `HOME`, `MDLESS_HOME` and a log of the agent calls. Your files and `~/.mdless` are never touched.
-- `MDLESS_CLAUDE` points to `e2e/fake-claude.sh`, which answers right away with a fixed plan. The tests spend no tokens. The setup refuses to start the app without it.
+- `MDLESS_CLAUDE` points to `e2e/fake-claude.sh`, which answers right away with a fixed plan. Agent runs go to `e2e/fake-claude.mjs`, which speaks the protocol of the Agent SDK. The tests spend no tokens. The setup refuses to start the app without it.
 - Seed projects and tasks with the `sandbox` fixture in `e2e/fixtures.ts`, then call `launch()`.
 - Name test files `*.e2e.ts`, so `bun test` skips them.
 - Each test saves a screenshot of the app at its end, in `.mdless-evidence/e2e/` (ignored by git).
